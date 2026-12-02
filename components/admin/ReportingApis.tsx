@@ -23,7 +23,7 @@ export function ReportingApis() {
 
   function open(p: any) {
     setMsg(''); setErr(''); setTest(null)
-    const guess = /adsterra/i.test(p.slug) ? 'adsterra' : 'generic'
+    const guess = /adsterra/i.test(p.slug) ? 'adsterra' : /hilltop/i.test(p.slug) ? 'hilltopads' : /monetag/i.test(p.slug) ? 'monetag' : 'generic'
     setEditing({ partner: p, form: { ...blank, adapter: guess, ...(p.report || {}), api_key: '' } })
   }
 
@@ -72,7 +72,7 @@ export function ReportingApis() {
                   <td className="px-4 py-3">
                     {!p.report ? <span className="text-ink-400">Not set up</span>
                       : p.placeholder ? <span className="text-amber-600">Example values — needs real settings</span>
-                      : <span className="text-green-700">{p.report.adapter === 'adsterra' ? 'Adsterra API' : 'Generic API'}{p.has_key ? ' · key saved' : ' · no key'}</span>}
+                      : <span className="text-green-700">{{ adsterra: 'Adsterra API', hilltopads: 'HilltopAds API', monetag: 'Monetag API' }[p.report.adapter as string] ?? 'Generic API'}{p.has_key ? ' · key saved' : ' · no key'}</span>}
                   </td>
                   <td className="px-4 py-3 text-xs">
                     {!ls ? <span className="text-ink-400">Never</span>
@@ -101,6 +101,8 @@ export function ReportingApis() {
               <label className={lab}>Type</label>
               <select className={inp} value={f.adapter} onChange={e => set('adapter', e.target.value)}>
                 <option value="adsterra">Adsterra (built-in)</option>
+                <option value="hilltopads">HilltopAds (built-in)</option>
+                <option value="monetag">Monetag (built-in)</option>
                 <option value="generic">Any other network (generic)</option>
               </select>
             </div>
