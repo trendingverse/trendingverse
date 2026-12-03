@@ -20,8 +20,6 @@ const DIMS_BY_SOURCE: Record<string, { key: string; label: string }[]> = {
     { key: 'site', label: 'Site' },
     { key: 'partner', label: 'Demand Partner' },
     { key: 'position', label: 'Ad Position' },
-    { key: 'country', label: 'Country' },
-    { key: 'device', label: 'Device' },
   ],
 }
 
@@ -61,9 +59,9 @@ export function ReportBuilder() {
   const today = new Date().toISOString().split('T')[0]
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().split('T')[0]
 
-  const [source, setSource] = useState('plugin')
+  const [source, setSource] = useState('mediation')
   const [dimensions, setDimensions] = useState<string[]>(['date', 'site'])
-  const [metrics, setMetrics] = useState<string[]>(['impressions', 'viewable', 'viewability_rate', 'clicks', 'ctr'])
+  const [metrics, setMetrics] = useState<string[]>(['requests', 'fills', 'fill_rate', 'revenue', 'ecpm'])
   const [start, setStart] = useState(weekAgo)
   const [end, setEnd] = useState(today)
   const [siteFilter, setSiteFilter] = useState('')
