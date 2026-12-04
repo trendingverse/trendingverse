@@ -217,40 +217,59 @@ async function fromGoogleNews(region: string): Promise<SourcedTopic[]> {
   return parseRssXml(await res.text(), 'Google News')
 }
 
-// Reliable RSS feeds that work from Cloudflare Workers — no auth, no IP restrictions
+// RSS feeds — BBC & Reuters are CDN-distributed and reliably work from Cloudflare Workers.
+// Others (NDTV, TOI, WaPo) are inconsistent. We fetch ALL in parallel and merge so one
+// blocked feed never kills the whole region.
 const REGION_RSS_FEEDS: Record<string, { url: string; publisher: string }[]> = {
   India: [
+    { url: 'https://feeds.bbci.co.uk/news/world/asia/india/rss.xml', publisher: 'BBC India' },
+    { url: 'https://feeds.bbci.co.uk/news/world/asia/rss.xml', publisher: 'BBC Asia' },
+    { url: 'https://feeds.reuters.com/reuters/INtopNews', publisher: 'Reuters India' },
+    { url: 'https://feeds.reuters.com/Reuters/worldNews', publisher: 'Reuters World' },
     { url: 'https://feeds.feedburner.com/ndtvnews-top-stories', publisher: 'NDTV' },
-    { url: 'https://timesofindia.indiatimes.com/rssfeedstopstories.cms', publisher: 'Times of India' },
     { url: 'https://www.thehindu.com/news/feeder/default.rss', publisher: 'The Hindu' },
-    { url: 'https://indianexpress.com/feed/', publisher: 'Indian Express' },
   ],
   GCC: [
+    { url: 'https://feeds.bbci.co.uk/news/world/middle_east/rss.xml', publisher: 'BBC Middle East' },
+    { url: 'https://feeds.reuters.com/reuters/METopNews', publisher: 'Reuters Middle East' },
+    { url: 'https://feeds.reuters.com/Reuters/worldNews', publisher: 'Reuters World' },
     { url: 'https://www.arabnews.com/rss.xml', publisher: 'Arab News' },
     { url: 'https://www.khaleejtimes.com/rss', publisher: 'Khaleej Times' },
-    { url: 'https://feeds.bbci.co.uk/news/world/middle_east/rss.xml', publisher: 'BBC Middle East' },
   ],
   USA: [
     { url: 'https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml', publisher: 'BBC US & Canada' },
+    { url: 'https://feeds.reuters.com/Reuters/domesticNews', publisher: 'Reuters US' },
+    { url: 'https://feeds.reuters.com/Reuters/worldNews', publisher: 'Reuters World' },
     { url: 'https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml', publisher: 'New York Times' },
-    { url: 'https://feeds.washingtonpost.com/rss/national', publisher: 'Washington Post' },
     { url: 'https://www.npr.org/rss/rss.php?id=1001', publisher: 'NPR' },
+    { url: 'https://feeds.washingtonpost.com/rss/national', publisher: 'Washington Post' },
   ],
 }
 
 async function fromRegionRss(region: string): Promise<SourcedTopic[]> {
   const feeds = REGION_RSS_FEEDS[region] || REGION_RSS_FEEDS.USA
-  for (const feed of feeds) {
-    try {
+  // Fetch ALL feeds in parallel — merge so one blocked feed never kills the region
+  const results = await Promise.allSettled(
+    feeds.map(async (feed) => {
       const res = await fetch(feed.url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; TrendingVerseBot/1.0)' },
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; TrendingVerseBot/1.0; +https://trendingverse.online)' },
+        signal: AbortSignal.timeout(8000),
       })
-      if (!res.ok) continue
-      const items = parseRssXml(await res.text(), feed.publisher)
-      if (items.length > 0) return items
-    } catch { /* try next feed */ }
+      if (!res.ok) return [] as SourcedTopic[]
+      return parseRssXml(await res.text(), feed.publisher)
+    })
+  )
+  const merged: SourcedTopic[] = []
+  const seen = new Set<string>()
+  for (const r of results) {
+    if (r.status === 'fulfilled') {
+      for (const item of r.value) {
+        const key = item.title.slice(0, 60).toLowerCase()
+        if (!seen.has(key)) { seen.add(key); merged.push(item) }
+      }
+    }
   }
-  return []
+  return merged
 }
 
 async function getSourcedTopics(newsApiKey: string | undefined, region = 'India'): Promise<SourcedTopic[]> {
