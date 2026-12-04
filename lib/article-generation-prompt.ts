@@ -94,14 +94,14 @@ MANDATORY SEO REQUIREMENTS — the article MUST satisfy ALL of these:
 4. KEYWORD DENSITY: Use the focus keyword "${kw}" naturally 4-6 times throughout the article (0.5%-2% density). Do NOT stuff keywords — only use them where they read naturally.
 
 5. LINKS: Include at least TWO internal links within the article body:
-   - At least one link to the category page: <a href="https://trendingverse.online/${categorySlug}">${category} news on TrendingVerse</a>
+   - At least one link to the category page: <a href="https://trendingverse.online/${categorySlug}">${category.toLowerCase().endsWith('news') ? category : `${category} news`} on TrendingVerse</a>
    - One link to the TrendingVerse homepage: <a href="https://trendingverse.online">TrendingVerse</a>
    Both links should appear naturally in the text, not forced.
 
 6. TONE: Professional journalistic tone. E-E-A-T compliant. Google Discover ready. AdSense safe. No AI spam patterns. No filler phrases like "In conclusion" or "It is worth noting".
 
 7. IMAGE PLACEHOLDER: At the very start of the content (before the first paragraph), include this exact HTML:
-   <figure><img src="" alt="${kw} - ${category} news" width="1200" height="675" /></figure>
+   <figure><img src="" alt="${kw} - ${category.toLowerCase().endsWith('news') ? category : `${category} news`}" width="1200" height="675" /></figure>
    (The src will be filled in by the publish pipeline — do NOT omit this.)
 
 8. AD SLOT: After the second <h2> subheading (roughly mid-article), insert this exact HTML on its own line:
