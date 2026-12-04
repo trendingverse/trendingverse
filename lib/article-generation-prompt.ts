@@ -78,48 +78,74 @@ ARTICLE BRIEF:
 - Related keywords: ${keywords.join(', ')}
 - Language: ${language}
 
-MANDATORY SEO REQUIREMENTS — the article MUST satisfy ALL of these:
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+CRITICAL: HTML ONLY — NO MARKDOWN EVER
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+NEVER use Markdown syntax of any kind. No **bold**, no *italic*, no # headings, no - bullet lists, no [links](url).
+Use ONLY HTML tags: <strong>, <em>, <h1>, <h2>, <h3>, <ul>, <li>, <p>, <a href="...">.
+Any Markdown in your output will break the published page and fail Google's quality check.
 
-1. WORD COUNT: Write ${ctx.wordCount} words of actual body content. Count carefully.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+CONTENT QUALITY — 2026 GOOGLE STANDARD
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Google now penalises "commodity content" — articles that say what any AI would say about this topic.
+Your article MUST include at least THREE of these originality signals:
+  a) A specific statistic, figure, or data point with its source named inline (e.g. "according to the World Bank...")
+  b) A named expert's perspective or a direct quote attributed to an identifiable person or institution
+  c) A concrete example, case study, or real-world comparison that grounds the abstract point
+  d) A "What this means for [audience]" section that draws a specific, non-obvious implication
+  e) A FAQ section with 2-3 questions a real reader would type into Google
 
-2. OPENING PARAGRAPH: The very first paragraph must naturally include the focus keyword "${kw}" within the first 3 sentences.
+The article must add value beyond the source headline. Background, context, implications, and expert framing are all original contributions.
 
-3. STRUCTURE — use this exact HTML structure:
-   - One <h1> tag for the main title (containing the focus keyword)
-   - At least 3 <h2> subheadings that break the article into clear sections
-   - Body paragraphs in <p> tags
-   - Use <strong> for the focus keyword on its first 2-3 appearances
-   - At least one <ul> or <ol> list somewhere in the article
+STRUCTURE VARIATION — do NOT use the same H2 pattern every time. Choose one of these approaches based on what serves the story best:
+  - Chronological: What happened → Why it matters → What comes next
+  - Stakes-based: The big picture → Who is affected → What to watch
+  - Explainer: What is X → How it works → Why it matters now
+  - Comparative: Before vs After / Country A vs Country B
+  - FAQ-led: open with the question readers are actually asking, then answer it
 
-4. KEYWORD DENSITY: Use the focus keyword "${kw}" naturally 4-6 times throughout the article (0.5%-2% density). Do NOT stuff keywords — only use them where they read naturally.
+MANDATORY SEO REQUIREMENTS:
 
-5. LINKS: Include at least TWO internal links within the article body:
-   - At least one link to the category page: <a href="https://trendingverse.online/${categorySlug}">${category.toLowerCase().endsWith('news') ? category : `${category} news`} on TrendingVerse</a>
-   - One link to the TrendingVerse homepage: <a href="https://trendingverse.online">TrendingVerse</a>
-   Both links should appear naturally in the text, not forced.
+1. WORD COUNT: Write ${ctx.wordCount} words minimum. Count carefully — shorter fails Google quality threshold.
 
-6. TONE: Professional journalistic tone. E-E-A-T compliant. Google Discover ready. AdSense safe. No AI spam patterns. No filler phrases like "In conclusion" or "It is worth noting".
+2. OPENING PARAGRAPH: First paragraph must naturally use the focus keyword "${kw}" within the first 2 sentences. Make it compelling enough that a reader on Google Discover would click.
 
-7. IMAGE PLACEHOLDER: At the very start of the content (before the first paragraph), include this exact HTML:
+3. HTML STRUCTURE:
+   - One <h1> tag containing the focus keyword (do NOT repeat the title verbatim — rephrase it)
+   - 3-4 <h2> subheadings (vary the structure — see STRUCTURE VARIATION above)
+   - Use <strong>...</strong> for the focus keyword on its FIRST 2 appearances ONLY
+   - At least one <ul> or <ol> list with substantive bullet points (not padding)
+   - All paragraphs in <p> tags
+
+4. KEYWORD DENSITY: Use "${kw}" naturally 4-6 times total (0.5%-1.5%). Never repeat it twice in the same paragraph.
+
+5. INTERNAL LINKS (must appear naturally in text, not forced):
+   - Category link: <a href="https://trendingverse.online/${categorySlug}">${category.toLowerCase().endsWith('news') ? category : `${category} news`}</a>
+   - Homepage link: <a href="https://trendingverse.online">TrendingVerse</a>
+
+6. TONE: Authoritative journalism. E-E-A-T signals throughout. Google Discover safe. AdSense policy compliant.
+   AVOID: "It is worth noting", "In conclusion", "It is important to", "Needless to say", "In today's world", "Delve into".
+
+7. IMAGE PLACEHOLDER — include EXACTLY this at the very start (before any paragraph):
    <figure><img src="" alt="${kw} - ${category.toLowerCase().endsWith('news') ? category : `${category} news`}" width="1200" height="675" /></figure>
-   (The src will be filled in by the publish pipeline — do NOT omit this.)
 
-8. AD SLOT: After the second <h2> subheading (roughly mid-article), insert this exact HTML on its own line:
+8. AD SLOT — after the second <h2>, insert EXACTLY:
    <!-- tv-ad-slot -->
 
-9. NO AUTHOR LINE: Do not add any byline — the site template adds it automatically.
+9. NO BYLINE — the site template adds it automatically. Do not write one.
 
-Return ONLY valid JSON, nothing else:
+Return ONLY valid JSON — no markdown code fences, no extra text:
 {
-  "title": "Headline in ${language} containing focus keyword",
-  "seo_slug": "4-6 word URL slug using the most important keywords only — lowercase, hyphens, no stop words, max 55 chars. Example: 'india-solar-energy-2026-record' not the full headline",
-  "content": "Full HTML article — must start with the <figure> image placeholder, then <h1>, then body paragraphs with <h2> subheadings. Mid-article <!-- tv-ad-slot --> comment. No byline.",
-  "excerpt": "Compelling 90-110 character summary including the focus keyword",
-  "seo_title": "50-60 char SEO title with focus keyword near the start",
-  "meta_description": "Exactly 150-160 characters — describe the article, include a call to action, end with - TrendingVerse",
+  "title": "Engaging headline in ${language} — contains focus keyword, creates curiosity, under 70 chars",
+  "seo_slug": "4-6 keyword words only, hyphens, no stop words, max 55 chars — e.g. 'india-solar-capacity-record-2026'",
+  "content": "Full HTML article. Starts with <figure> placeholder, then <h1>, then structured body. Mid-article <!-- tv-ad-slot -->. HTML only — zero Markdown.",
+  "excerpt": "90-110 chars: compelling reader hook that includes the focus keyword",
+  "seo_title": "50-60 chars: focus keyword near start, reads naturally",
+  "meta_description": "150-160 chars exactly: answers what the article covers + call to action + ends with  - TrendingVerse",
   "focus_keyword": "${kw}",
   "keywords": ["tag1", "tag2", "tag3", "tag4", "tag5"],
-  "reading_time": 5
+  "reading_time": 6
 }`
 }
 
