@@ -144,7 +144,7 @@ Return ONLY valid JSON — no markdown code fences, no extra text:
   "seo_title": "50-60 chars: focus keyword near start, reads naturally",
   "meta_description": "150-160 chars exactly: answers what the article covers + call to action + ends with  - TrendingVerse",
   "focus_keyword": "${kw}",
-  "keywords": ["tag1", "tag2", "tag3", "tag4", "tag5"],
+  "keywords": ["1-3 word SEO term", "1-3 word SEO term", "1-3 word SEO term"],
   "reading_time": 6
 }`
 }

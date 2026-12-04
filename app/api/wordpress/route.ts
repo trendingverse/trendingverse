@@ -302,25 +302,9 @@ export async function POST(req: NextRequest) {
     const catId = await getOrCreateCategory(base, auth, aiCategory)
     const categoryIds = catId ? [catId] : []
 
-    // Process tags — from article.keywords array
-    const tagIds: number[] = []
-    const rawTags: string[] = []
-
-    if (Array.isArray(article.keywords) && article.keywords.length > 0) {
-      rawTags.push(...article.keywords.slice(0, 10))
-    }
-    if (article.focus_keyword && !rawTags.includes(article.focus_keyword)) {
-      rawTags.unshift(article.focus_keyword)
-    }
-    if (aiCategory && !rawTags.includes(aiCategory)) {
-      rawTags.push(aiCategory)
-    }
-
-    if (rawTags.length > 0) {
-      const tagPromises = rawTags.slice(0, 10).map(tag => getOrCreateTag(base, auth, tag))
-      const resolvedIds = await Promise.all(tagPromises)
-      tagIds.push(...resolvedIds.filter((id): id is number => id !== null))
-    }
+    // Tags intentionally disabled — AI-generated tags create 1000s of low-quality
+    // archive pages that dilute crawl budget and signal spam to Google.
+    // Categories (not tags) are the correct taxonomy for this site.
 
     // Upload cover image to WP media library and set as featured image
     let featuredMediaId = featured_media || null
@@ -338,7 +322,7 @@ export async function POST(req: NextRequest) {
         status: 'publish',
         slug: article.slug,
         categories: categoryIds,
-        tags: tagIds,
+        tags: [],
         ...(featuredMediaId ? { featured_media: featuredMediaId } : {}),
         meta: {
           _yoast_wpseo_title: article.seo_title || article.title,
@@ -369,7 +353,7 @@ export async function POST(req: NextRequest) {
       category: aiCategory,
       category_auto_created: !!catId,
       ads_injected: !!site?.id,
-      tags_added: tagIds.length,
+      tags_added: 0,
     })
 
   } catch (e) {
