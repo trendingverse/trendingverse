@@ -398,7 +398,7 @@ async function generateAndUploadAIImage(
       await fetch(`${wpBase}/wp-json/wp/v2/media/${media.id}`, {
         method: 'POST',
         headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ alt_text: title, caption: `${category} news illustration – TrendingVerse` }),
+        body: JSON.stringify({ alt_text: title, caption: `${category.toLowerCase().endsWith('news') ? category : `${category} news`} illustration – TrendingVerse` }),
       })
     }
     const imageUrl: string = media.source_url || media.link || ''
@@ -785,6 +785,7 @@ async function runArticlePublish(
         status: 'publish',
         slug: slugify(article.title),
         categories: categoryIds,
+        author: 46600440, // yktheadmin — Aizal Wasira
         ...(wpMediaId ? { featured_media: wpMediaId } : {}),
         meta: {
           // Yoast SEO meta
@@ -834,7 +835,7 @@ async function runArticlePublish(
       ai_generated: true,
       source: 'cron',
       user_id: adminUserId,
-      author_name: 'TrendingVerse AI',
+      author_name: 'Aizal',
       word_count: (article.content || '').replace(/<[^>]+>/g, '').split(' ').length,
       reading_time_min: article.reading_time || 4,
       published_at: new Date().toISOString(),
