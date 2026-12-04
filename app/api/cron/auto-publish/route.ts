@@ -171,28 +171,17 @@ async function fromNewsApi(newsApiKey: string, region: string): Promise<SourcedT
     })
 }
 
-// Google News RSS — free, no key. Used when NEWS_API_KEY is missing or empty.
-async function fromGoogleNews(region: string): Promise<SourcedTopic[]> {
-  const ed: Record<string, string> = {
-    India: 'hl=en-IN&gl=IN&ceid=IN:en',
-    GCC: 'hl=en-AE&gl=AE&ceid=AE:en',
-    UK: 'hl=en-GB&gl=GB&ceid=GB:en',
-    USA: 'hl=en-US&gl=US&ceid=US:en',
-  }
-  const res = await fetch(`https://news.google.com/rss?${ed[region] || ed.India}`, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; TrendingVerseBot/1.0)' },
-  })
-  if (!res.ok) return []
-  const xml = await res.text()
+// Parses any RSS/Atom XML into SourcedTopic[] — shared by all RSS sources
+function parseRssXml(xml: string, defaultPublisher: string): SourcedTopic[] {
   const now = Date.now()
   const items = xml.split('<item>').slice(1).map(chunk => chunk.split('</item>')[0])
   const out: SourcedTopic[] = []
   for (const it of items) {
     const get = (tag: string) => (it.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`)) || [])[1] || ''
     const rawTitle = decodeEntities(get('title'))
-    const link = decodeEntities(get('link'))
-    const pubDate = get('pubDate')
-    const publisher = decodeEntities(get('source')) || ''
+    const link = decodeEntities(get('link') || get('guid'))
+    const pubDate = get('pubDate') || get('dc:date')
+    const publisher = decodeEntities(get('source')) || defaultPublisher
     if (!rawTitle || !link || rawTitle.length < 20) continue
     if (pubDate && now - new Date(pubDate).getTime() > MAX_SOURCE_AGE_MS) continue
     const suffix = publisher ? ` - ${publisher}` : ''
@@ -204,7 +193,7 @@ async function fromGoogleNews(region: string): Promise<SourcedTopic[]> {
       source: {
         title,
         url: link,
-        publisher: publisher || 'Google News',
+        publisher,
         description: decodeEntities(get('description')).slice(0, 600),
         publishedAt: pubDate ? new Date(pubDate).toISOString() : undefined,
       },
@@ -213,14 +202,75 @@ async function fromGoogleNews(region: string): Promise<SourcedTopic[]> {
   return out
 }
 
+// Google News RSS — blocked on Cloudflare IPs; kept as first attempt, falls through fast on 403/429
+async function fromGoogleNews(region: string): Promise<SourcedTopic[]> {
+  const ed: Record<string, string> = {
+    India: 'hl=en-IN&gl=IN&ceid=IN:en',
+    GCC: 'hl=en-AE&gl=AE&ceid=AE:en',
+    UK: 'hl=en-GB&gl=GB&ceid=GB:en',
+    USA: 'hl=en-US&gl=US&ceid=US:en',
+  }
+  const res = await fetch(`https://news.google.com/rss?${ed[region] || ed.India}`, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; TrendingVerseBot/1.0)' },
+  })
+  if (!res.ok) return []
+  return parseRssXml(await res.text(), 'Google News')
+}
+
+// Reliable RSS feeds that work from Cloudflare Workers — no auth, no IP restrictions
+const REGION_RSS_FEEDS: Record<string, { url: string; publisher: string }[]> = {
+  India: [
+    { url: 'https://feeds.feedburner.com/ndtvnews-top-stories', publisher: 'NDTV' },
+    { url: 'https://timesofindia.indiatimes.com/rssfeedstopstories.cms', publisher: 'Times of India' },
+    { url: 'https://www.thehindu.com/news/feeder/default.rss', publisher: 'The Hindu' },
+    { url: 'https://indianexpress.com/feed/', publisher: 'Indian Express' },
+  ],
+  GCC: [
+    { url: 'https://www.arabnews.com/rss.xml', publisher: 'Arab News' },
+    { url: 'https://www.khaleejtimes.com/rss', publisher: 'Khaleej Times' },
+    { url: 'https://feeds.bbci.co.uk/news/world/middle_east/rss.xml', publisher: 'BBC Middle East' },
+  ],
+  USA: [
+    { url: 'https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml', publisher: 'BBC US & Canada' },
+    { url: 'https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml', publisher: 'New York Times' },
+    { url: 'https://feeds.washingtonpost.com/rss/national', publisher: 'Washington Post' },
+    { url: 'https://www.npr.org/rss/rss.php?id=1001', publisher: 'NPR' },
+  ],
+}
+
+async function fromRegionRss(region: string): Promise<SourcedTopic[]> {
+  const feeds = REGION_RSS_FEEDS[region] || REGION_RSS_FEEDS.USA
+  for (const feed of feeds) {
+    try {
+      const res = await fetch(feed.url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; TrendingVerseBot/1.0)' },
+      })
+      if (!res.ok) continue
+      const items = parseRssXml(await res.text(), feed.publisher)
+      if (items.length > 0) return items
+    } catch { /* try next feed */ }
+  }
+  return []
+}
+
 async function getSourcedTopics(newsApiKey: string | undefined, region = 'India'): Promise<SourcedTopic[]> {
   let topics: SourcedTopic[] = []
+
+  // 1. NewsAPI (if key set)
   if (newsApiKey) {
-    try { topics = await fromNewsApi(newsApiKey, region) } catch { /* try Google News */ }
+    try { topics = await fromNewsApi(newsApiKey, region) } catch { /* fall through */ }
   }
+
+  // 2. Google News RSS (may be blocked on Cloudflare IPs — silent fallthrough)
   if (topics.length === 0) {
-    try { topics = await fromGoogleNews(region) } catch { /* nothing available */ }
+    try { topics = await fromGoogleNews(region) } catch { /* fall through */ }
   }
+
+  // 3. Direct region-specific RSS feeds — work reliably from Cloudflare Workers
+  if (topics.length === 0) {
+    try { topics = await fromRegionRss(region) } catch { /* nothing available */ }
+  }
+
   // Light shuffle of the top 10 so consecutive runs don't always pick item #1
   const head = topics.slice(0, 10).sort(() => Math.random() - 0.5)
   return [...head, ...topics.slice(10)]

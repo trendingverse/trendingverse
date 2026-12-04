@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS plugin_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_plugin_events_site_created
-  ON plugin_events (site_url, (created_at AT TIME ZONE 'UTC')::date);
+  ON plugin_events (site_url, CAST(created_at AT TIME ZONE 'UTC' AS date));
 CREATE INDEX IF NOT EXISTS idx_plugin_events_created_at
   ON plugin_events (created_at DESC);
 
