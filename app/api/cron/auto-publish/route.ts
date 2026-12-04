@@ -26,26 +26,27 @@ const LANGUAGES: Record<string, string> = {
 // Determines the correct category from the actual generated content —
 // never trust an upstream guess blindly. Falls back to 'World' (never
 // leaves a post Uncategorized) if the AI call fails for any reason.
-async function determineCategory(title: string, excerpt: string, geminiKey: string): Promise<string> {
+async function determineCategory(title: string, excerpt: string, _geminiKey: string): Promise<string> {
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: `Categorize this news article into EXACTLY one of these categories: ${VALID_CATEGORIES.join(', ')}.
+    const groqKey = process.env.GROQ_API_KEY
+    if (!groqKey) return 'World'
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages: [{ role: 'user', content: `Categorize this news article into EXACTLY one of these categories: ${VALID_CATEGORIES.join(', ')}.
 
 Title: ${title}
 Excerpt: ${excerpt}
 
-Return ONLY the category name, nothing else — no punctuation, no explanation.` }] }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 20 },
-        }),
-      }
-    )
+Return ONLY the category name, nothing else — no punctuation, no explanation.` }],
+        temperature: 0.1,
+        max_tokens: 20,
+      }),
+    })
     const data = await res.json()
-    const text = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim()
+    const text = (data.choices?.[0]?.message?.content || '').trim()
     const matched = VALID_CATEGORIES.find(c => c.toLowerCase() === text.toLowerCase())
     return matched || 'World'
   } catch {

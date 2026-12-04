@@ -2,8 +2,8 @@ name: Auto Publish
 
 on:
   schedule:
-    # Trending news — every 10 minutes
-    - cron: '*/10 * * * *'
+    # Trending news — every 30 minutes (Vercel cron handles 4x/day; this is a backup trigger)
+    - cron: '*/30 * * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -21,7 +21,7 @@ jobs:
           MODE="${{ github.event.inputs.mode || 'article' }}"
           RESPONSE=$(curl -s -o /tmp/response.txt -w "%{http_code}" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "https://trendingverse-pages.pages.dev/api/cron/auto-publish?mode=${MODE}")
+            "https://trendingverse.online/api/cron/auto-publish?mode=${MODE}")
           echo "HTTP status: $RESPONSE"
           cat /tmp/response.txt
           if [ "$RESPONSE" != "200" ]; then
