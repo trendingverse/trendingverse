@@ -66,16 +66,45 @@ function isAuthorized(req: NextRequest): boolean {
 }
 
 function slugify(text: string): string {
-  return text
+  const slug = text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
-    .slice(0, 80)
-    .replace(/^-|-$/g, '') // trim again — slicing to 80 can land exactly on a hyphen,
-                            // and WordPress's own slug sanitizer strips that trailing
-                            // hyphen on save, which was causing a mismatch with the
-                            // slug stored in Supabase.
+  if (slug.length <= 60) return slug
+  // Cut at the last word boundary before 60 chars — never truncate mid-word.
+  // Google treats URLs as a ranking signal; a cut-off slug loses the keyword.
+  const truncated = slug.slice(0, 60)
+  const lastHyphen = truncated.lastIndexOf('-')
+  return lastHyphen > 20 ? truncated.slice(0, lastHyphen) : truncated.replace(/-+$/, '')
 }
+
+// ── HIGH-CPM TOPIC SCORING ────────────────────────────────────────
+// Scores each candidate topic for ad-revenue potential. High-CPM niches
+// (tech, finance, health, energy) are preferred; low-CPM or brand-unsafe
+// topics (crime, celebrity gossip, entertainment drama) are penalised.
+// This keeps the content niche tight and maximises eCPM.
+const HIGH_CPM_KEYWORDS: Record<string, string[]> = {
+  India: ['technology', 'artificial intelligence', 'ai ', ' ai,', 'startup', 'ipo', 'solar', 'renewable', 'energy', 'finance', 'economy', 'stock market', 'sensex', 'nifty', 'health', 'medicine', 'drug', 'education', 'space', 'isro', 'electric vehicle', ' ev ', 'budget', 'rbi', 'gdp', 'export', 'investment', 'manufacturing', 'infrastructure', 'climate', 'environment', 'science', 'research'],
+  GCC: ['business', 'economy', 'oil', 'energy', 'investment', 'real estate', 'technology', 'artificial intelligence', 'trade', 'vision 2030', 'expo', 'remittance', 'finance', 'startup', 'infrastructure', 'tourism', 'aviation', 'health', 'climate'],
+  USA: ['technology', 'artificial intelligence', 'ai ', 'economy', 'finance', 'healthcare', 'investment', 'stock', 'federal reserve', 'innovation', 'startup', 'energy', 'climate', 'science', 'research', 'education'],
+}
+const LOW_VALUE_KEYWORDS = ['murder', 'arrested', 'lawsuit', 'celebrity', 'gossip', 'k-pop', 'reality show', 'tiktok drama', 'actor', 'singer', 'television series', 'tv show', 'box office', 'leaked', 'viral video', 'influencer', 'controversy', 'scandal', 'drunk', 'cheating', 'affair', 'robbery', 'theft', 'gang', 'drug bust']
+
+function scoreTopicForRegion(title: string, region: string): number {
+  const t = title.toLowerCase()
+  let score = 0
+  const highCpm = HIGH_CPM_KEYWORDS[region] || HIGH_CPM_KEYWORDS.India
+  for (const kw of highCpm) {
+    if (t.includes(kw)) score += 2
+  }
+  for (const kw of LOW_VALUE_KEYWORDS) {
+    if (t.includes(kw)) score -= 3
+  }
+  return score
+}
+
+const AIZAL_ID = 46600440
+const USMAN_ID = 255620966
 
 // ── REAL-SOURCE TOPIC DISCOVERY ──────────────────────────────────
 // Every auto-published article must be based on a real story from a real
@@ -706,7 +735,8 @@ async function runArticlePublish(
   supabase: any, geminiKey: string, pexelsKey: string | undefined, newsApiKey: string | undefined,
   wpBase: string, auth: string, wpUrl: string, adminUserId: string | null, langParam: string, regionParam: string,
   usedTopicKeywords: Set<string> = new Set(),  // within-run topic dedup
-  usedPexelsIds: Set<number> = new Set()        // within-run image dedup
+  usedPexelsIds: Set<number> = new Set(),       // within-run image dedup
+  articleIndex: number = 0                       // 0-based index within this cron run (for author alternation)
 ): Promise<{ result: any; log: string[] }> {
   const log: string[] = []
   try {
@@ -717,15 +747,23 @@ async function runArticlePublish(
     const candidates = await getSourcedTopics(newsApiKey, regionParam)
     log.push(`Real stories found: ${candidates.length}`)
 
-    // Pick the first fresh real story that isn't already on the site or used this run.
+    // Score each candidate by CPM potential for this region, then pick the best
+    // uncovered story. This keeps the niche tight (tech/finance/energy) and
+    // avoids low-eCPM content (crime, entertainment gossip).
+    const scored = candidates.slice(0, 15).map(c => ({
+      c,
+      score: scoreTopicForRegion(c.title, regionParam),
+    })).sort((a, b) => b.score - a.score)
+
     let trend: SourcedTopic | null = null
-    for (const c of candidates.slice(0, 8)) {
+    for (const { c, score } of scored) {
       if (usedTopicKeywords.has(topicKey(c.keywords))) continue
       if (await checkDuplicate(slugify(c.title), c.title, wpBase, auth)) {
         log.push(`Already covered: ${c.title}`)
         continue
       }
       trend = c
+      log.push(`Topic score: ${score} (${regionParam} niche match)`)
       break
     }
 
@@ -774,6 +812,18 @@ async function runArticlePublish(
       .replace(/<p class="tv-author-byline">[\s\S]*?<\/p>/gi, '') // site template renders the byline
       .trimStart() + '\n' + sourceLine
 
+    // Alternate authors: Aizal (even index) ↔ Usman (odd index).
+    // Within a 3-article run: India=Aizal, GCC=Usman, USA=Aizal.
+    // Across the 4 daily cron runs the article index shifts, spreading both names.
+    const postAuthorId = articleIndex % 2 === 0 ? AIZAL_ID : USMAN_ID
+    log.push(`Author: ${postAuthorId === AIZAL_ID ? 'Aizal Wasira' : 'Usman Ghani'} (index ${articleIndex})`)
+
+    // Prefer AI-generated SEO slug (4-6 focused words) over raw-title slugify.
+    // Falls back to slugify(article.title) if the field is absent or too short.
+    const aiSlug = article.seo_slug && typeof article.seo_slug === 'string' && article.seo_slug.length > 10
+      ? slugify(article.seo_slug)
+      : slugify(article.title)
+
     log.push('Publishing to WordPress...')
     const wpRes = await fetch(`${wpBase}/wp-json/wp/v2/posts`, {
       method: 'POST',
@@ -783,9 +833,9 @@ async function runArticlePublish(
         content: finalContent,
         excerpt: article.excerpt,
         status: 'publish',
-        slug: slugify(article.title),
+        slug: aiSlug,
         categories: categoryIds,
-        author: 46600440, // yktheadmin — Aizal Wasira
+        author: postAuthorId,
         ...(wpMediaId ? { featured_media: wpMediaId } : {}),
         meta: {
           // Yoast SEO meta
@@ -992,15 +1042,16 @@ export async function GET(req: NextRequest) {
     const usedTopicKeywords = new Set<string>()
     const usedPexelsIds = new Set<number>()
 
-    for (const region of regionSchedule) {
+    for (let ri = 0; ri < regionSchedule.length; ri++) {
+      const region = regionSchedule[ri]
       const outcome = await runArticlePublish(
         supabase, geminiKey, pexelsKey, newsApiKey, wpBase, auth, wpUrl, adminUserId, langParam, region,
-        usedTopicKeywords, usedPexelsIds
+        usedTopicKeywords, usedPexelsIds, ri
       )
       articleResults.push({ region, ...outcome.result })
       articleLog.push(...outcome.log)
       // Small gap between articles to avoid Gemini rate limits
-      if (regionSchedule.indexOf(region) < regionSchedule.length - 1) {
+      if (ri < regionSchedule.length - 1) {
         await new Promise(r => setTimeout(r, 3000))
       }
     }

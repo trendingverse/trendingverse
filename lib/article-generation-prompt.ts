@@ -112,6 +112,7 @@ MANDATORY SEO REQUIREMENTS — the article MUST satisfy ALL of these:
 Return ONLY valid JSON, nothing else:
 {
   "title": "Headline in ${language} containing focus keyword",
+  "seo_slug": "4-6 word URL slug using the most important keywords only — lowercase, hyphens, no stop words, max 55 chars. Example: 'india-solar-energy-2026-record' not the full headline",
   "content": "Full HTML article — must start with the <figure> image placeholder, then <h1>, then body paragraphs with <h2> subheadings. Mid-article <!-- tv-ad-slot --> comment. No byline.",
   "excerpt": "Compelling 90-110 character summary including the focus keyword",
   "seo_title": "50-60 char SEO title with focus keyword near the start",
