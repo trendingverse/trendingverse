@@ -279,55 +279,51 @@ async function getSourcedTopics(newsApiKey: string | undefined, region = 'India'
 // ── REPLACEMENT for generateArticle() in your cron route ─────────
 // Uses Groq JSON mode + higher token limit + resilient parsing to
 // fix the "No JSON in response" / "Expected ',' or '}'" failures.
-async function generateArticle(title: string, keywords: string[], category: string, geminiKey: string, language = 'en', region = 'India', source?: ArticleSource) {
+async function generateArticle(title: string, keywords: string[], category: string, _geminiKey: string, language = 'en', region = 'India', source?: ArticleSource) {
   const langName = LANGUAGES[language] || 'English'
   const prompt = buildArticlePrompt({ title, category, keywords, language: langName, region, source })
 
   async function callGroq(): Promise<any> {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
-        }),
-        
-      }
-    )
+    const groqKey = process.env.GROQ_API_KEY
+    if (!groqKey) throw new Error('GROQ_API_KEY not set')
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.7,
+        max_tokens: 8192,
+        response_format: { type: 'json_object' },
+      }),
+    })
     const data = await res.json()
-    if (data.error) throw new Error('Gemini error: ' + data.error.message)
+    if (data.error) throw new Error('Groq error: ' + (data.error.message || JSON.stringify(data.error)))
 
-    const text = (data.candidates?.[0]?.content?.parts?.[0]?.text || '')
+    const text = (data.choices?.[0]?.message?.content || '')
       .replace(/```json\n?|```/g, '')
       .trim()
 
-    if (!text) {
-      throw new Error('Groq returned empty response')
-    }
+    if (!text) throw new Error('Groq returned empty response')
 
-    // Resilient parse: JSON mode returns clean JSON, so a direct parse
-    // usually works. Fall back to brace extraction if the model wrapped it.
     try {
       return JSON.parse(text)
     } catch {
       const match = text.match(/\{[\s\S]*\}/)
       if (!match) throw new Error('No JSON in response. Raw: ' + text.slice(0, 300))
-      return JSON.parse(match[0])   // may still throw — caught by retry wrapper below
+      return JSON.parse(match[0])
     }
   }
 
-  // One retry — transient truncation / malformed output often succeeds second time.
+  // One retry on parse failures
   let article: any
   try {
     article = await callGroq()
   } catch (e) {
     const msg = (e as Error).message
-    // Only retry on parse/truncation-type failures, not hard API errors like quota.
     if (/JSON|MAX_TOKENS|Unexpected|Expected/i.test(msg)) {
       await new Promise(r => setTimeout(r, 1500))
-      article = await callGroq()   // second attempt; if it throws, it propagates up
+      article = await callGroq()
     } else {
       throw e
     }
@@ -354,15 +350,16 @@ async function generateArticle(title: string, keywords: string[], category: stri
 // stories instead, to avoid any risk of looking like a fabricated photo
 // of a real event/person.
 
-async function buildSafeImagePrompt(title: string, excerpt: string, category: string, geminiKey: string): Promise<string> {
+async function buildSafeImagePrompt(title: string, excerpt: string, category: string, _geminiKey: string): Promise<string> {
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: `You are writing an image generation prompt for a news article.
+    const groqKey = process.env.GROQ_API_KEY
+    if (!groqKey) throw new Error('no groq key')
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages: [{ role: 'user', content: `You are writing an image generation prompt for a news article.
 
 Article title: ${title}
 Category: ${category}
@@ -376,13 +373,13 @@ CRITICAL RULES:
 - No text, logos, or watermarks should appear anywhere in the image.
 - Keep it tasteful and appropriate for a general news audience.
 
-Return ONLY the visual description, nothing else — no preamble.` }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 200 },
-        }),
-      }
-    )
+Return ONLY the visual description, nothing else — no preamble.` }],
+        temperature: 0.4,
+        max_tokens: 200,
+      }),
+    })
     const data = await res.json()
-    const text = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim()
+    const text = (data.choices?.[0]?.message?.content || '').trim()
     if (text) return text
   } catch { /* fall through to generic fallback */ }
 
