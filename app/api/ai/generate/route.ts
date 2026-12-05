@@ -22,6 +22,29 @@ function buildPrompt(subject: string, category: string, keywords: string[], lang
   })
 }
 
+async function generateWithGroq(prompt: string): Promise<Record<string, unknown>> {
+  const groqKey = process.env.GROQ_API_KEY
+  if (!groqKey) throw new Error('GROQ_API_KEY not set')
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
+    body: JSON.stringify({
+      model: 'llama-3.3-70b-versatile',
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.7,
+      max_tokens: 8192,
+      response_format: { type: 'json_object' },
+    }),
+  })
+  if (!res.ok) {
+    const err = await res.json()
+    throw new Error(err.error?.message || `Groq error ${res.status}`)
+  }
+  const data = await res.json()
+  const text = (data.choices?.[0]?.message?.content || '').replace(/```json\n?|```/g, '').trim()
+  return JSON.parse(text)
+}
+
 async function generateWithGemini(prompt: string, apiKey: string): Promise<Record<string, unknown>> {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
@@ -216,6 +239,15 @@ export async function POST(req: NextRequest) {
       try {
         modelUsed = 'Gemini 2.0 Flash'
         article = await generateWithGemini(prompt, envGeminiKey)
+      } catch (e) {
+        lastError = (e as Error).message
+      }
+    }
+    // Groq fallback — always available, no spending cap
+    if (!article) {
+      try {
+        modelUsed = 'Llama 3.3 70B (Groq)'
+        article = await generateWithGroq(prompt)
       } catch (e) {
         lastError = (e as Error).message
       }
