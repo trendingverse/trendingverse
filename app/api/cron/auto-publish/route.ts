@@ -272,10 +272,72 @@ async function fromRegionRss(region: string): Promise<SourcedTopic[]> {
   return merged
 }
 
+// Groq-powered topic generation — used as fallback when all RSS/API sources fail.
+// Asks Groq for trending news topics based on its training knowledge.
+async function fromGroqTopics(region: string): Promise<SourcedTopic[]> {
+  const groqKey = process.env.GROQ_API_KEY
+  if (!groqKey) return []
+  try {
+    const regionContext: Record<string, string> = {
+      India: 'India — politics, business, cricket, Bollywood, tech startups, economy',
+      GCC: 'Gulf Cooperation Council (UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman) — energy, finance, Vision 2030, regional politics',
+      USA: 'United States — politics, economy, tech, sports, global affairs',
+    }
+    const ctx = regionContext[region] || regionContext.USA
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages: [{ role: 'user', content: `You are a news editor. Generate 10 realistic, specific, currently-relevant news article topics for the region: ${ctx}.
+
+Each topic must be a specific headline (not generic) about something that could plausibly be in the news this week — real events, trends, policy changes, business news, sports, etc.
+
+Return ONLY a JSON array of objects. Each object must have:
+- "title": the article headline (specific, newsworthy, 10-20 words)
+- "category": one of: Business, Technology, Politics, Health, Sports, Entertainment, Education, Lifestyle, Environment, World
+- "keywords": array of 3-5 relevant keywords
+
+Example format:
+[{"title": "...", "category": "...", "keywords": ["...", "..."]}]
+
+Return ONLY the JSON array, nothing else.` }],
+        temperature: 0.8,
+        max_tokens: 1500,
+        response_format: { type: 'json_object' },
+      }),
+    })
+    const data = await res.json()
+    const text = (data.choices?.[0]?.message?.content || '').trim()
+    // Groq JSON mode wraps arrays in an object; handle both {topics:[]} and plain []
+    let parsed: any[] = []
+    const obj = JSON.parse(text)
+    if (Array.isArray(obj)) parsed = obj
+    else {
+      const val = Object.values(obj)[0]
+      if (Array.isArray(val)) parsed = val as any[]
+    }
+    return parsed.slice(0, 10).map((item: any) => ({
+      title: item.title || '',
+      category: item.category || 'World',
+      keywords: item.keywords || keywordsFrom(item.title || ''),
+      source: {
+        title: item.title || '',
+        url: `https://trendingverse.online/?groq-topic=${encodeURIComponent((item.title || '').slice(0, 50))}`,
+        publisher: 'Groq AI Topics',
+        description: '',
+        publishedAt: new Date().toISOString(),
+      },
+    })).filter(t => t.title.length > 10)
+  } catch {
+    return []
+  }
+}
+
 async function getSourcedTopics(newsApiKey: string | undefined, region = 'India'): Promise<SourcedTopic[]> {
   let topics: SourcedTopic[] = []
 
-  // 1. NewsAPI (if key set)
+  // 1. NewsAPI (if key set — free tier: 100 req/day, dev-only)
   if (newsApiKey) {
     try { topics = await fromNewsApi(newsApiKey, region) } catch { /* fall through */ }
   }
@@ -285,9 +347,14 @@ async function getSourcedTopics(newsApiKey: string | undefined, region = 'India'
     try { topics = await fromGoogleNews(region) } catch { /* fall through */ }
   }
 
-  // 3. Direct region-specific RSS feeds — work reliably from Cloudflare Workers
+  // 3. Direct region-specific RSS feeds (BBC/Reuters preferred — parallel fetch)
   if (topics.length === 0) {
-    try { topics = await fromRegionRss(region) } catch { /* nothing available */ }
+    try { topics = await fromRegionRss(region) } catch { /* fall through */ }
+  }
+
+  // 4. Groq AI topic generation — always available, never rate-limited by external sites
+  if (topics.length === 0) {
+    try { topics = await fromGroqTopics(region) } catch { /* nothing available */ }
   }
 
   // Light shuffle of the top 10 so consecutive runs don't always pick item #1
