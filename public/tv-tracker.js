@@ -278,39 +278,7 @@
     return function() { return maxScroll; };
   }
 
-  // ── POPUNDER AD INJECTION ─────────────────────────────────────
-  (function injectPopunder() {
-    try {
-      fetch(CMS + '/api/mediation/popunder?site=' + encodeURIComponent(SITE))
-        .then(function(r) { return r.ok ? r.json() : null; })
-        .then(function(d) {
-          if (!d) return;
-          var codes = (d.codes && d.codes.length) ? d.codes : (d.code ? [d.code] : []);
-          if (!codes.length) return;
-          // innerHTML doesn't execute scripts — parse and re-create each script element
-          codes.forEach(function(html) {
-            var tmp = document.createElement('div');
-            tmp.innerHTML = html;
-            var scripts = tmp.querySelectorAll('script');
-            if (scripts.length) {
-              scripts.forEach(function(orig) {
-                var s = document.createElement('script');
-                if (orig.src) { s.src = orig.src; s.async = true; }
-                else { s.textContent = orig.textContent; }
-                Array.prototype.forEach.call(orig.attributes, function(a) {
-                  if (a.name !== 'src') s.setAttribute(a.name, a.value);
-                });
-                document.head.appendChild(s);
-              });
-            } else {
-              // non-script markup (noscript, img pixel, etc.)
-              document.body && document.body.insertAdjacentHTML('beforeend', html);
-            }
-          });
-        })
-        .catch(function() {});
-    } catch(e) {}
-  })();
+  // POPUNDER INJECTION REMOVED — was affecting publisher sites negatively
 
   // ── FALLBACK POPUP ────────────────────────────────────────────
   function initPopup(fp) {
