@@ -573,11 +573,15 @@ async function generateAndUploadAIImage(
   }
 }
 
+// Only block if the existing post was published within the last 7 days.
+// All-time dedup was causing skips as the archive grew — topics repeat in news cycles.
+const DEDUP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+
 async function checkDuplicate(slug: string, title: string, wpBase: string, auth: string): Promise<boolean> {
+  const cutoff = new Date(Date.now() - DEDUP_WINDOW_MS).toISOString()
   const [slugRes, titleRes] = await Promise.all([
-    fetch(`${wpBase}/wp-json/wp/v2/posts?slug=${encodeURIComponent(slug)}&status=any`, { headers: { Authorization: `Basic ${auth}` } }),
-    fetch(`${wpBase}/wp-json/wp/v2/posts?search=${encodeURIComponent(title.slice(0, 30))}&status=any&per_page=5`, { headers: { Authorization: `Basic ${auth}` } }),
-    
+    fetch(`${wpBase}/wp-json/wp/v2/posts?slug=${encodeURIComponent(slug)}&status=any&after=${cutoff}`, { headers: { Authorization: `Basic ${auth}` } }),
+    fetch(`${wpBase}/wp-json/wp/v2/posts?search=${encodeURIComponent(title.slice(0, 30))}&status=any&per_page=5&after=${cutoff}`, { headers: { Authorization: `Basic ${auth}` } }),
   ])
   const slugData = slugRes.ok ? await slugRes.json() : []
   if (Array.isArray(slugData) && slugData.length > 0) return true
@@ -884,7 +888,7 @@ async function runArticlePublish(
     // Score each candidate by CPM potential for this region, then pick the best
     // uncovered story. This keeps the niche tight (tech/finance/energy) and
     // avoids low-eCPM content (crime, entertainment gossip).
-    const scored = candidates.slice(0, 15).map(c => ({
+    const scored = candidates.slice(0, 30).map(c => ({
       c,
       score: scoreTopicForRegion(c.title, regionParam),
     })).sort((a, b) => b.score - a.score)
