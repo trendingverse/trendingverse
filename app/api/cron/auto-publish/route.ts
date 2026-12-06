@@ -968,7 +968,7 @@ async function runArticlePublish(
       .trimStart() + '\n' + sourceLine
 
     // Alternate authors: Aizal (even index) ↔ Usman (odd index).
-    // Within a 3-article run: India=Aizal, GCC=Usman, USA=Aizal.
+    // Within a 2-article run: India=Aizal, GCC=Usman.
     // Across the 4 daily cron runs the article index shifts, spreading both names.
     const postAuthorId = articleIndex % 2 === 0 ? AIZAL_ID : USMAN_ID
     log.push(`Author: ${postAuthorId === AIZAL_ID ? 'Aizal Wasira' : 'Usman Ghani'} (index ${articleIndex})`)
@@ -1182,16 +1182,17 @@ export async function GET(req: NextRequest) {
   const runCurrency = mode === 'currency' || mode === 'all'
 
   // ── Multi-region article publishing ──────────────────────────────
-  // When no specific region is given, cycle through all three regions sequentially.
-  // USA gets 3 articles (highest CPM), India gets 2, GCC gets 2.
-  // A specific ?region=X still publishes just one article for that region.
+  // When no specific region is given, publish one article each for India and GCC.
+  // USA was dropped from the auto-cycle (Dec 2026): US wire rewrites can't rank against
+  // US outlets and dilute the site's India/Gulf focus for Google News/Discover.
+  // A specific ?region=X (including USA) still publishes just one article for that region.
   const articleResults: any[] = []
   const articleLog: string[] = []
 
   if (runArticle) {
     const regionSchedule = regionParam
       ? [regionParam]  // explicit region from query param → one article
-      : ['India', 'GCC', 'USA'] // 1 per region per run — stays within Cloudflare subrequest limit
+      : ['India', 'GCC'] // 1 per region per run — stays within Cloudflare subrequest limit
 
     // Shared state across all articles in this run — prevents same topic/image in a single cron batch
     const usedTopicKeywords = new Set<string>()
