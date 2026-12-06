@@ -294,11 +294,6 @@ export function VideoGenerator() {
 
   return (
     <div className="space-y-6 max-w-3xl">
-      <div>
-        <h2 className="font-display text-xl font-bold text-ink-950">🎬 Article to Video</h2>
-        <p className="text-sm text-ink-400 mt-1">Turn a published article into a short video for YouTube or Instagram</p>
-      </div>
-
       <div className="card p-5 space-y-4">
         <div>
           <label className="label">Select Article</label>

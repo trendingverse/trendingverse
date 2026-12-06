@@ -82,7 +82,7 @@ export function ArticleManager({ articles: init, categories }: { articles: Artic
                   onMouseEnter={e=>(e.currentTarget.style.background='var(--bg-subtle)')}
                   onMouseLeave={e=>(e.currentTarget.style.background='transparent')}>
                   <td className="px-4 py-3 max-w-xs">
-                    <p className="font-medium truncate" style={{ color:'var(--txt)' }}>{a.title}</p>
+                    <Link href={`/admin/articles/${a.id}/edit`} className="font-medium truncate block hover:underline" style={{ color:'var(--txt)' }}>{a.title}</Link>
                     <p className="text-xs font-mono truncate mt-0.5" style={{ color:'var(--txt-3)' }}>/article/{a.slug}</p>
                     <div className="flex gap-1 mt-1">
                       {a.is_featured && <span className="badge badge-featured">Featured</span>}
