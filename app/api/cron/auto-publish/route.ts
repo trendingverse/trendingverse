@@ -334,27 +334,35 @@ Return ONLY the JSON array, nothing else.` }],
   }
 }
 
-async function getSourcedTopics(newsApiKey: string | undefined, region = 'India'): Promise<SourcedTopic[]> {
+async function getSourcedTopics(newsApiKey: string | undefined, region = 'India', debugLog: string[] = []): Promise<SourcedTopic[]> {
   let topics: SourcedTopic[] = []
 
   // 1. NewsAPI (if key set — free tier: 100 req/day, dev-only)
   if (newsApiKey) {
-    try { topics = await fromNewsApi(newsApiKey, region) } catch { /* fall through */ }
+    try { topics = await fromNewsApi(newsApiKey, region) } catch (e) { debugLog.push(`[sources] NewsAPI error: ${(e as Error).message}`) }
   }
 
   // 2. Google News RSS (may be blocked on Cloudflare IPs — silent fallthrough)
   if (topics.length === 0) {
-    try { topics = await fromGoogleNews(region) } catch { /* fall through */ }
+    try { topics = await fromGoogleNews(region) } catch (e) { debugLog.push(`[sources] GoogleNews error: ${(e as Error).message}`) }
+    debugLog.push(`[sources] GoogleNews: ${topics.length} items`)
   }
 
   // 3. Direct region-specific RSS feeds (BBC/Reuters preferred — parallel fetch)
   if (topics.length === 0) {
-    try { topics = await fromRegionRss(region) } catch { /* fall through */ }
+    try { topics = await fromRegionRss(region) } catch (e) { debugLog.push(`[sources] RSS error: ${(e as Error).message}`) }
+    debugLog.push(`[sources] RegionRSS: ${topics.length} items`)
   }
 
   // 4. Groq AI topic generation — always available, never rate-limited by external sites
   if (topics.length === 0) {
-    try { topics = await fromGroqTopics(region) } catch { /* nothing available */ }
+    debugLog.push(`[sources] Trying Groq topics (GROQ_API_KEY set: ${!!process.env.GROQ_API_KEY})`)
+    try {
+      topics = await fromGroqTopics(region)
+      debugLog.push(`[sources] Groq topics: ${topics.length} items`)
+    } catch (e) {
+      debugLog.push(`[sources] Groq topics error: ${(e as Error).message}`)
+    }
   }
 
   // Light shuffle of the top 10 so consecutive runs don't always pick item #1
@@ -882,7 +890,9 @@ async function runArticlePublish(
     log.push('Fetching real news stories...')
     // Fingerprint a topic by its first 3 keywords (catches near-identical topics within a run)
     const topicKey = (kw: string[]) => kw.slice(0, 3).sort().join('|')
-    const candidates = await getSourcedTopics(newsApiKey, regionParam)
+    const sourceDebug: string[] = []
+    const candidates = await getSourcedTopics(newsApiKey, regionParam, sourceDebug)
+    log.push(...sourceDebug)
     log.push(`Real stories found: ${candidates.length}`)
 
     // Score each candidate by CPM potential for this region, then pick the best
