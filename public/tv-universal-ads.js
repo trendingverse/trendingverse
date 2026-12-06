@@ -166,8 +166,19 @@
   }
   function lockSize(slotEl) {
     slotEl.style.minHeight = '';
-    slotEl.style.overflow = '';
     slotEl.style.transition = '';
+    // Shrink slot to actual rendered content — prevents blank space
+    // when a network ad serves smaller than the reserved size
+    slotEl.style.overflow = 'hidden';
+    var actual = slotEl.scrollHeight;
+    if (actual > 0) {
+      slotEl.style.maxHeight = actual + 'px';
+    }
+    // After a brief settle, let content control height naturally
+    setTimeout(function () {
+      slotEl.style.overflow = '';
+      slotEl.style.maxHeight = '';
+    }, 400);
   }
 
   // ── CLOSE BUTTON (inline slots) ──────────────────────────────────
