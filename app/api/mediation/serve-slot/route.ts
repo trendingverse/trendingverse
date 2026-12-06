@@ -1,5 +1,5 @@
 export const runtime = 'edge'
-// app/api/mediation/serve-slot/route.ts  — v3.5
+// app/api/mediation/serve-slot/route.ts  — v4.0
 // ══════════════════════════════════════════════════════════════════
 // UNIVERSAL SLOT SERVER — multi-partner mediation brain.
 //
@@ -55,7 +55,7 @@ function siteMatches(a: string, b: string) {
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
-  const { site_url, position, width, height, fingerprint, slot_id, slot_index, ad_unit_id } = body
+  const { site_url, position, width, height, fingerprint, slot_id, slot_index, ad_unit_id, pub_key } = body
   const admin = createServiceClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     (process.env.SUPABASE_SERVICE_ROLE_KEY||process.env.NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY||'')!
@@ -63,9 +63,22 @@ export async function POST(req: NextRequest) {
   const w = parseInt(width, 10) || 300
   const h = parseInt(height, 10) || 250
   const pos = position || 'in_content'
-  const site = normHost(site_url)
-  const idx = Math.max(0, parseInt(slot_index, 10) || 0)
   const slotId = slot_id || `slot_${Math.random().toString(36).slice(2, 10)}`
+  const idx = Math.max(0, parseInt(slot_index, 10) || 0)
+
+  // Resolve site from pub_key if provided, then fall back to site_url header
+  let site = normHost(site_url)
+  if (pub_key && typeof pub_key === 'string' && pub_key.trim()) {
+    try {
+      const { data: pub } = await admin
+        .from('publishers')
+        .select('site_url')
+        .eq('pub_key', pub_key.trim())
+        .eq('is_active', true)
+        .maybeSingle()
+      if (pub?.site_url) site = normHost(pub.site_url)
+    } catch { /* publishers table may not exist — fall back to site_url */ }
+  }
 
   const demand: any[] = []
 
