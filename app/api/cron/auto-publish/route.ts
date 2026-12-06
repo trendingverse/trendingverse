@@ -395,7 +395,10 @@ async function generateArticle(title: string, keywords: string[], category: stri
         response_format: { type: 'json_object' },
       }),
     })
-    const data = await res.json()
+    const rawBody = await res.text()
+    if (!res.ok) throw new Error(`Groq HTTP ${res.status}: ${rawBody.slice(0, 200)}`)
+    let data: any
+    try { data = JSON.parse(rawBody) } catch { throw new Error(`Groq non-JSON response (HTTP ${res.status}): ${rawBody.slice(0, 200)}`) }
     if (data.error) throw new Error('Groq error: ' + (data.error.message || JSON.stringify(data.error)))
 
     const text = (data.choices?.[0]?.message?.content || '')
