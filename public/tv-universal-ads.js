@@ -234,6 +234,10 @@
     var item = demand[0];
     if (!item) return;
 
+    var collapsed = false;
+    var wrap; // forward ref for collapse toggle
+
+    // Outer bar — fixed at bottom, no inline padding
     var bar = document.createElement('div');
     bar.id = 'tv-footer-bar';
     bar.style.cssText = [
@@ -244,68 +248,87 @@
       'width:100%',
       'z-index:2147483645',
       'background:#fff',
-      'box-shadow:0 -2px 10px rgba(0,0,0,0.15)',
-      'display:flex',
-      'align-items:center',
-      'justify-content:center',
-      'padding:6px 48px 6px 8px',
-      'box-sizing:border-box',
+      'box-shadow:0 -2px 10px rgba(0,0,0,0.18)',
       'transform:translateY(100%)',
       'transition:transform 0.35s cubic-bezier(0.4,0,0.2,1)',
+      'overflow:hidden',
+      'box-sizing:border-box',
+      'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif',
     ].join(';');
 
-    // "Advertisement" label
-    var lbl = document.createElement('div');
-    lbl.textContent = 'Advertisement';
-    lbl.style.cssText = [
-      'position:absolute',
-      'top:3px',
-      'left:8px',
-      'font-size:9px',
-      'color:#aaa',
-      'text-transform:uppercase',
-      'letter-spacing:0.06em',
-      'font-family:-apple-system,BlinkMacSystemFont,sans-serif',
-      'pointer-events:none',
-    ].join(';');
-    bar.appendChild(lbl);
-
-    // Ad container
-    var wrap = document.createElement('div');
-    wrap.style.cssText = 'max-width:728px;width:100%;overflow:hidden;min-height:50px;';
-    bar.appendChild(wrap);
-
-    // Close button — always visible for footer
-    var closeBtn = document.createElement('button');
-    closeBtn.setAttribute('aria-label', 'Close advertisement');
-    closeBtn.innerHTML = '&#x2715;';
-    closeBtn.style.cssText = [
-      'position:absolute',
-      'top:50%',
-      'right:10px',
-      'transform:translateY(-50%)',
-      'width:28px',
-      'height:28px',
-      'border-radius:50%',
-      'background:rgba(0,0,0,0.1)',
-      'border:1px solid rgba(0,0,0,0.18)',
-      'color:#444',
-      'font-size:13px',
-      'cursor:pointer',
+    // ── Header strip: label + collapse + close ───────────────────
+    var header = document.createElement('div');
+    header.style.cssText = [
       'display:flex',
       'align-items:center',
-      'justify-content:center',
-      'line-height:1',
-      'padding:0',
-      'flex-shrink:0',
-      'font-family:sans-serif',
+      'justify-content:space-between',
+      'padding:3px 8px 3px 10px',
+      'background:#f7f7f7',
+      'border-bottom:1px solid #e8e8e8',
+      'min-height:24px',
+      'box-sizing:border-box',
     ].join(';');
+
+    var lbl = document.createElement('span');
+    lbl.textContent = 'Advertisement';
+    lbl.style.cssText = 'font-size:9px;color:#bbb;text-transform:uppercase;letter-spacing:0.07em;user-select:none;';
+    header.appendChild(lbl);
+
+    var btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display:flex;align-items:center;gap:2px;';
+
+    // Shared button style
+    var btnBase = 'background:none;border:none;cursor:pointer;padding:3px 7px;border-radius:4px;line-height:1;font-size:12px;color:#666;';
+
+    // Minimize / expand toggle
+    var collapseBtn = document.createElement('button');
+    collapseBtn.setAttribute('aria-label', 'Minimize advertisement');
+    collapseBtn.title = 'Minimize';
+    collapseBtn.innerHTML = '&#x25BC;'; // ▼
+    collapseBtn.style.cssText = btnBase;
+    collapseBtn.addEventListener('mouseover', function () { collapseBtn.style.background = '#eee'; });
+    collapseBtn.addEventListener('mouseout',  function () { collapseBtn.style.background = 'none'; });
+    collapseBtn.addEventListener('click', function () {
+      collapsed = !collapsed;
+      wrap.style.display = collapsed ? 'none' : '';
+      collapseBtn.innerHTML  = collapsed ? '&#x25B2;' : '&#x25BC;'; // ▲ or ▼
+      collapseBtn.title      = collapsed ? 'Expand' : 'Minimize';
+      collapseBtn.setAttribute('aria-label', collapsed ? 'Expand advertisement' : 'Minimize advertisement');
+    });
+    btnRow.appendChild(collapseBtn);
+
+    // Close / dismiss button
+    var closeBtn = document.createElement('button');
+    closeBtn.setAttribute('aria-label', 'Close advertisement');
+    closeBtn.title = 'Close';
+    closeBtn.innerHTML = '&#x2715;'; // ✕
+    closeBtn.style.cssText = btnBase + 'font-weight:700;';
+    closeBtn.addEventListener('mouseover', function () { closeBtn.style.background = '#eee'; });
+    closeBtn.addEventListener('mouseout',  function () { closeBtn.style.background = 'none'; });
     closeBtn.addEventListener('click', function () {
       beacon({ event_type: 'close', slot_id: slotId, ad_unit_id: item.ad_unit_id || null, partner_slug: item.source || null });
       bar.style.transform = 'translateY(100%)';
       setTimeout(function () { if (bar.parentNode) bar.parentNode.removeChild(bar); }, 400);
     });
-    bar.appendChild(closeBtn);
+    btnRow.appendChild(closeBtn);
+
+    header.appendChild(btnRow);
+    bar.appendChild(header);
+
+    // ── Ad content area ──────────────────────────────────────────
+    wrap = document.createElement('div');
+    wrap.style.cssText = [
+      'display:flex',
+      'align-items:center',
+      'justify-content:center',
+      'width:100%',
+      'max-height:60px',      // cap so tall iframes don't blow out the bar
+      'overflow:hidden',
+      'box-sizing:border-box',
+      'padding:4px 8px',
+    ].join(';');
+    bar.appendChild(wrap);
+
     document.body.appendChild(bar);
 
     // Inject ad
