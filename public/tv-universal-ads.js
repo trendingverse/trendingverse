@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════════
- * TrendingVerse Universal Ad Tag  —  tv-universal-ads.js  v4.0
+ * TrendingVerse Universal Ad Tag  —  tv-universal-ads.js  v4.1
  *
  * Proper ad server client. No ads are hard-coded here.
  * Everything is assignment-driven from the server.

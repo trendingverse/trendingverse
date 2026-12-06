@@ -1,0 +1,9 @@
+/tv-universal-ads.js
+  Cache-Control: no-cache, must-revalidate
+  Surrogate-Control: no-store
+
+/tv-tracker.js
+  Cache-Control: no-cache, must-revalidate
+
+/tv-viewability.js
+  Cache-Control: no-cache, must-revalidate
