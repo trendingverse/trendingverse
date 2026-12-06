@@ -293,29 +293,33 @@ async function fromGroqTopics(region: string): Promise<SourcedTopic[]> {
 
 Each topic must be a specific headline (not generic) about something that could plausibly be in the news this week — real events, trends, policy changes, business news, sports, etc.
 
-Return ONLY a JSON array of objects. Each object must have:
+Respond with a JSON object containing a "topics" array. Each item must have:
 - "title": the article headline (specific, newsworthy, 10-20 words)
 - "category": one of: Business, Technology, Politics, Health, Sports, Entertainment, Education, Lifestyle, Environment, World
 - "keywords": array of 3-5 relevant keywords
 
-Example format:
-[{"title": "...", "category": "...", "keywords": ["...", "..."]}]
-
-Return ONLY the JSON array, nothing else.` }],
+Example: {"topics": [{"title": "...", "category": "...", "keywords": ["...", "..."]}]}` }],
         temperature: 0.8,
         max_tokens: 1500,
         response_format: { type: 'json_object' },
       }),
     })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(`Groq API ${res.status}: ${(err as any)?.error?.message || res.statusText}`)
+    }
     const data = await res.json()
     const text = (data.choices?.[0]?.message?.content || '').trim()
-    // Groq JSON mode wraps arrays in an object; handle both {topics:[]} and plain []
+    if (!text) throw new Error('Groq returned empty content')
+    // Parse: expect {topics:[...]} but handle {items:[], topics:[], etc.} and plain []
     let parsed: any[] = []
     const obj = JSON.parse(text)
-    if (Array.isArray(obj)) parsed = obj
-    else {
-      const val = Object.values(obj)[0]
-      if (Array.isArray(val)) parsed = val as any[]
+    if (Array.isArray(obj)) {
+      parsed = obj
+    } else {
+      // find first array value in the object
+      const arr = Object.values(obj).find(v => Array.isArray(v))
+      if (arr) parsed = arr as any[]
     }
     return parsed.slice(0, 10).map((item: any) => ({
       title: item.title || '',
