@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json().catch(() => ({}))
-  const source: string = body.source === 'mediation' ? 'mediation' : 'plugin'
+  const source: string = body.source === 'mediation' ? 'mediation' : body.source === 'networks' ? 'networks' : 'plugin'
   const dimensions: string[] = Array.isArray(body.dimensions) && body.dimensions.length ? body.dimensions : ['date']
   const metrics: string[] = Array.isArray(body.metrics) && body.metrics.length ? body.metrics : ['impressions']
   const filters = body.filters || {}
@@ -71,6 +71,55 @@ export async function POST(req: NextRequest) {
 
   const pluginDims = dimensions.filter(d => ['date', 'site', 'city', 'device', 'ad_unit'].includes(d))
   const mediationDims = dimensions.filter(d => ['date', 'site', 'partner', 'position'].includes(d))
+
+  // ══════════════════ NETWORK-REPORTED SOURCE (Earnings data) ══════════════════
+  // What the ad networks themselves report (partner_revenue: Adsterra, HilltopAds, …).
+  // On trendingverse.online the ads are raw network tags in the TV Ads plugin, so this is
+  // the only delivery data that exists for them.
+  if (source === 'networks') {
+    const dims = dimensions.filter(d => ['date', 'site', 'partner'].includes(d))
+    const useDims = dims.length ? dims : ['date']
+    const rate = await usdInr(admin)
+    const siteFilter = host(filters.site_url)
+    const revRows = (await readRevenue(admin, start, end)).filter(r => !siteFilter || host(r.site_url).includes(siteFilter))
+    const dimVal = (r: any, d: string) => d === 'date' ? String(r.revenue_date) : d === 'site' ? (host(r.site_url) || '(unknown)') : String(r.partner_slug || '(unknown)')
+    const groups: Record<string, { grp: Record<string, string>; usd: number; imp: number; clk: number }> = {}
+    let T = { usd: 0, imp: 0, clk: 0 }
+    for (const r of revRows) {
+      const grp: Record<string, string> = {}
+      useDims.forEach(d => { grp[d] = dimVal(r, d) })
+      const k = useDims.map(d => grp[d]).join(' ‖ ')
+      if (!groups[k]) groups[k] = { grp, usd: 0, imp: 0, clk: 0 }
+      const usd = Number(r.revenue_usd || 0), imp = Number(r.impressions || 0), clk = Number(r.clicks || 0)
+      groups[k].usd += usd; groups[k].imp += imp; groups[k].clk += clk
+      T = { usd: T.usd + usd, imp: T.imp + imp, clk: T.clk + clk }
+    }
+    const mv = (g: { usd: number; imp: number; clk: number }, m: string): number | null => {
+      const inr = g.usd * rate
+      switch (m) {
+        case 'impressions': return g.imp
+        case 'clicks': return g.clk
+        case 'ctr': return g.imp ? +(g.clk / g.imp * 100).toFixed(2) : 0
+        case 'revenue': case 'revenue_inr': return +inr.toFixed(2)
+        case 'revenue_usd': return +g.usd.toFixed(4)
+        case 'ecpm': case 'ecpm_inr': return g.imp ? +(inr / g.imp * 1000).toFixed(2) : null
+        case 'ecpm_usd': return g.imp ? +(g.usd / g.imp * 1000).toFixed(4) : null
+        default: return null
+      }
+    }
+    const rows: Row[] = Object.values(groups).map(g => {
+      const row: Row = { ...g.grp }
+      metrics.forEach(m => { row[m] = mv(g, m) })
+      return row
+    })
+    const totals: Row = {}
+    metrics.forEach(m => { totals[m] = mv(T, m) })
+    rows.sort((a, b) => (b[metrics[0]] ?? 0) - (a[metrics[0]] ?? 0))
+    return NextResponse.json({
+      source, dimensions: useDims, metrics, rows, totals, row_count: rows.length, date_range: { start, end }, usd_inr: rate,
+      note: revRows.length ? undefined : 'No network-reported earnings for these dates (Revenue → Earnings imports them from the ad networks).',
+    })
+  }
 
   // ══════════════════ PLUGIN SOURCE (Direct Ads, WordPress plugin) ══════════════════
   // The TV Ads WordPress plugin records its counters in tv_ad_stats via the tv_ad_track RPC

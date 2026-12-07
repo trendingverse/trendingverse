@@ -3,11 +3,17 @@ import { useState } from 'react'
 
 // Two data sources, each with its own valid metrics + dimensions.
 const SOURCES = [
-  { key: 'plugin', label: 'Direct Ads (WordPress sites)' },
-  { key: 'mediation', label: 'Ad Network (universal tag)' },
+  { key: 'networks', label: 'Network-reported (Adsterra, HilltopAds…)' },
+  { key: 'plugin', label: 'Direct Ads (WordPress plugin)' },
+  { key: 'mediation', label: 'Ad server (universal tag)' },
 ]
 
 const DIMS_BY_SOURCE: Record<string, { key: string; label: string }[]> = {
+  networks: [
+    { key: 'date', label: 'Date' },
+    { key: 'site', label: 'Site' },
+    { key: 'partner', label: 'Ad Network' },
+  ],
   plugin: [
     { key: 'date', label: 'Date' },
     { key: 'site', label: 'Site' },
@@ -24,6 +30,13 @@ const DIMS_BY_SOURCE: Record<string, { key: string; label: string }[]> = {
 }
 
 const METRICS_BY_SOURCE: Record<string, { key: string; label: string; fmt: string }[]> = {
+  networks: [
+    { key: 'impressions', label: 'Impressions', fmt: 'int' },
+    { key: 'clicks', label: 'Clicks', fmt: 'int' },
+    { key: 'ctr', label: 'CTR', fmt: 'pct' },
+    { key: 'revenue', label: 'Revenue (₹)', fmt: 'money' },
+    { key: 'ecpm', label: 'eCPM (₹)', fmt: 'money' },
+  ],
   plugin: [
     { key: 'impressions', label: 'Impressions', fmt: 'int' },
     { key: 'viewable', label: 'Viewable', fmt: 'int' },
@@ -57,9 +70,9 @@ export function ReportBuilder() {
   const today = new Date().toISOString().split('T')[0]
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().split('T')[0]
 
-  const [source, setSource] = useState('mediation')
-  const [dimensions, setDimensions] = useState<string[]>(['date', 'site'])
-  const [metrics, setMetrics] = useState<string[]>(['requests', 'fills', 'fill_rate', 'revenue', 'ecpm'])
+  const [source, setSource] = useState('networks')
+  const [dimensions, setDimensions] = useState<string[]>(['date', 'partner'])
+  const [metrics, setMetrics] = useState<string[]>(['impressions', 'clicks', 'ctr', 'revenue', 'ecpm'])
   const [start, setStart] = useState(weekAgo)
   const [end, setEnd] = useState(today)
   const [siteFilter, setSiteFilter] = useState('')
@@ -75,7 +88,10 @@ export function ReportBuilder() {
   function switchSource(s: string) {
     setSource(s)
     setReport(null)
-    if (s === 'plugin') {
+    if (s === 'networks') {
+      setDimensions(['date', 'partner'])
+      setMetrics(['impressions', 'clicks', 'ctr', 'revenue', 'ecpm'])
+    } else if (s === 'plugin') {
       setDimensions(['date', 'site'])
       setMetrics(['impressions', 'viewable', 'viewability_rate', 'clicks', 'ctr'])
     } else {
