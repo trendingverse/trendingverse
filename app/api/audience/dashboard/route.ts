@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
       .not('email', 'eq', '')
   ).order('created_at', { ascending: false }).limit(100)
 
-  // ── DAILY PAGEVIEWS — use audience_profiles created_at ────────
+  // ── DAILY PAGEVIEWS — count all events per day ────────────────
   // Build day map for date range
   const dayMap: Record<string, number> = {}
   const fromDate = new Date(dateFrom)
@@ -117,38 +117,45 @@ export async function GET(req: NextRequest) {
     dayMap[d.toISOString().split('T')[0]] = 0
   }
 
-  // Try audience_events first
-  let usedEvents = false
-  const { data: eventsData, error: eventsError } = await siteCondition(
-    admin.from('audience_events')
-      .select('created_at')
-      .eq('event_type', 'pageview')
-      .gte('created_at', dateFrom)
+  // Count all audience_events in date range (pageview OR any event_type)
+  // Paginate to handle large volumes
+  let evPage = 0
+  while (true) {
+    let q = admin.from('audience_events')
+      .select('created_at, event_type, site_url')
+      .gte('created_at', dateFrom + 'T00:00:00Z')
       .lte('created_at', dateTo + 'T23:59:59Z')
-  ).limit(50000)
-
-  if (!eventsError && eventsData && eventsData.length > 0) {
-    usedEvents = true
-    for (const e of eventsData) {
-      const key = e.created_at.split('T')[0]
-      if (dayMap[key] !== undefined) dayMap[key]++
+      .range(evPage * 10000, (evPage + 1) * 10000 - 1)
+    if (siteFilter) q = (q as any).eq('site_url', siteFilter)
+    const { data: evBatch, error: evErr } = await q
+    if (evErr || !evBatch || evBatch.length === 0) break
+    for (const e of evBatch) {
+      // Only count pageview events for the chart (1 per page load)
+      if (e.event_type === 'pageview' || e.event_type === 'page_view' || !e.event_type) {
+        const key = (e.created_at as string).split('T')[0]
+        if (dayMap[key] !== undefined) dayMap[key]++
+      }
     }
+    if (evBatch.length < 10000) break
+    evPage++
+    if (evPage > 20) break
   }
 
-  // Fallback — use audience_profiles created_at
-  if (!usedEvents) {
+  // If no events found, fall back to audience_profiles created_at (new visitors only)
+  const totalChartViews = Object.values(dayMap).reduce((a, b) => a + b, 0)
+  if (totalChartViews === 0) {
     let profPage = 0
     while (true) {
       let q = admin.from('audience_profiles')
         .select('created_at')
-        .gte('created_at', dateFrom)
+        .gte('created_at', dateFrom + 'T00:00:00Z')
         .lte('created_at', dateTo + 'T23:59:59Z')
         .range(profPage * 1000, (profPage + 1) * 1000 - 1)
-      if (siteFilter) q = q.eq('source_site', siteFilter)
+      if (siteFilter) q = (q as any).eq('source_site', siteFilter)
       const { data: batch } = await q
       if (!batch || batch.length === 0) break
       for (const e of batch) {
-        const key = e.created_at.split('T')[0]
+        const key = (e.created_at as string).split('T')[0]
         if (dayMap[key] !== undefined) dayMap[key]++
       }
       if (batch.length < 1000) break
@@ -157,15 +164,40 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // ── TOP SITES ─────────────────────────────────────────────────
-  const { data: sitesRaw } = await admin
-    .from('audience_profiles')
-    .select('source_site')
-    .not('source_site', 'is', null)
-    .limit(50000)
+  // ── TOP SITES — use audience_events.site_url (always set) ─────
+  // audience_profiles.source_site may be null for pre-existing profiles,
+  // so count pageviews per site from audience_events.site_url instead
   const siteMap: Record<string, number> = {}
-  for (const r of sitesRaw || []) {
-    if (r.source_site) siteMap[r.source_site] = (siteMap[r.source_site] || 0) + 1
+  // Reuse the event pages already fetched above — but we need site_url per event.
+  // Query audience_events for site_url in the date range (pageview events only)
+  let sitePage = 0
+  while (true) {
+    let q = admin.from('audience_events')
+      .select('site_url')
+      .eq('event_type', 'pageview')
+      .gte('created_at', dateFrom + 'T00:00:00Z')
+      .lte('created_at', dateTo + 'T23:59:59Z')
+      .not('site_url', 'is', null)
+      .range(sitePage * 10000, (sitePage + 1) * 10000 - 1)
+    const { data: siteBatch } = await q
+    if (!siteBatch || siteBatch.length === 0) break
+    for (const r of siteBatch) {
+      if (r.site_url) siteMap[r.site_url] = (siteMap[r.site_url] || 0) + 1
+    }
+    if (siteBatch.length < 10000) break
+    sitePage++
+    if (sitePage > 10) break
+  }
+  // Fallback: if no events, use audience_profiles.source_site (may be incomplete)
+  if (Object.keys(siteMap).length === 0) {
+    const { data: profSites } = await admin
+      .from('audience_profiles')
+      .select('source_site')
+      .not('source_site', 'is', null)
+      .limit(50000)
+    for (const r of profSites || []) {
+      if (r.source_site) siteMap[r.source_site] = (siteMap[r.source_site] || 0) + 1
+    }
   }
   const topSites = Object.entries(siteMap)
     .sort((a, b) => b[1] - a[1]).slice(0, 10)
