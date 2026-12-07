@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import toast from 'react-hot-toast'
 import { APIKeysPanel } from '@/components/admin/APIKeysPanel'
 
-interface Subscriber { id:string; email:string; name?:string; is_active:boolean; subscribed_at:string }
+interface Subscriber { id:string; email:string; name?:string|null; is_active:boolean; subscribed_at:string|null; source_host?:string; source_site?:string; source_page?:string|null }
 interface Campaign { id:string; subject:string; status:string; sent_at?:string; sent_count:number; created_at:string }
 
 export function SettingsPanel({ settings: initial, subscribers, campaigns }: {
@@ -14,11 +14,47 @@ export function SettingsPanel({ settings: initial, subscribers, campaigns }: {
   const [settings, setSettings] = useState(initial)
   const [tab, setTab] = useState<'general'|'newsletter'|'integrations'|'apikeys'>('general')
   const [saving, setSaving] = useState(false)
-  const [subs, setSubs] = useState(subscribers)
+  const [subs, setSubs] = useState<Subscriber[]>(subscribers)
   const [subject, setSubject] = useState('')
   const [preview, setPreview] = useState('')
   const [body, setBody] = useState('')
   const [sending, setSending] = useState(false)
+  // Newsletter: real data from /api/newsletter/subscribers (Supabase audience_leads)
+  const [nlSites, setNlSites] = useState<{ host: string; total: number; active: number }[]>([])
+  const [nlSite, setNlSite] = useState('')
+  const [nlLoading, setNlLoading] = useState(false)
+  const [nlError, setNlError] = useState('')
+  const [emailReady, setEmailReady] = useState<boolean | null>(null)
+  const [lastSend, setLastSend] = useState('')
+  const [search, setSearch] = useState('')
+
+  async function loadSubscribers(site = nlSite) {
+    setNlLoading(true); setNlError('')
+    try {
+      const res = await fetch('/api/newsletter/subscribers' + (site ? `?site=${encodeURIComponent(site)}` : ''))
+      const data = await res.json()
+      if (!res.ok) throw new Error(data?.error || 'Could not load subscribers')
+      setSubs(data.subscribers || [])
+      if (!site) setNlSites(data.sites || [])
+      setEmailReady(!!data.email_configured)
+    } catch (e: any) {
+      setNlError(e?.message || 'Could not load subscribers')
+    }
+    setNlLoading(false)
+  }
+
+  useEffect(() => { if (tab === 'newsletter') loadSubscribers() }, [tab]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function downloadCSV() {
+    const rows = [['email', 'name', 'site', 'status', 'subscribed_at', 'page'], ...subs.map(s => [
+      s.email, s.name || '', s.source_host || '', s.is_active ? 'active' : 'unsubscribed', s.subscribed_at || '', s.source_page || '',
+    ])]
+    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+    a.download = `subscribers${nlSite ? '-' + nlSite : ''}.csv`
+    a.click()
+  }
 
   // Load saved settings on mount
   useEffect(() => {
@@ -48,20 +84,30 @@ export function SettingsPanel({ settings: initial, subscribers, campaigns }: {
     setSaving(false)
   }
 
-  async function sendNewsletter() {
+  async function sendNewsletter(test: boolean) {
     if (!subject || !body) { toast.error('Subject and body required'); return }
+    const n = subs.filter(s => s.is_active).length
+    if (!test && !window.confirm(`Send "${subject}" to ${n} subscriber${n === 1 ? '' : 's'}${nlSite ? ' of ' + nlSite : ''}? This cannot be undone.`)) return
     setSending(true)
-    const res = await fetch('/api/newsletter/campaigns', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        subject, preview_text: preview, html_content: body,
-        status: 'sent', sent_at: new Date().toISOString(),
-        sent_count: subs.filter(s => s.is_active).length
+    try {
+      const res = await fetch('/api/newsletter/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject, preview_text: preview, html: body, site: nlSite || undefined, test }),
       })
-    })
-    if (res.ok) { toast.success('Newsletter campaign saved!'); setSubject(''); setPreview(''); setBody('') }
-    else toast.error('Failed')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok && !data.sent) {
+        toast.error(data.error || (data.errors && data.errors[0]) || 'Send failed')
+        setLastSend(`Failed: ${data.error || (data.errors && data.errors[0]) || res.status}`)
+      } else {
+        const msg = test ? 'Test email sent to you' : `Sent to ${data.sent}${data.failed ? `, ${data.failed} failed` : ''}`
+        toast.success(msg)
+        setLastSend(`${msg} · ${new Date().toLocaleString()}`)
+        if (!test) { setSubject(''); setPreview(''); setBody('') }
+      }
+    } catch {
+      toast.error('Send failed')
+    }
     setSending(false)
   }
 
@@ -133,14 +179,26 @@ export function SettingsPanel({ settings: initial, subscribers, campaigns }: {
         </div>
       )}
 
-      {/* NEWSLETTER */}
+      {/* NEWSLETTER — subscribers come from the "Stay updated" popup (audience_leads) */}
       {tab === 'newsletter' && (
         <div className="grid lg:grid-cols-2 gap-5">
           <div className="space-y-4">
             <div className="card p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-ink-900">Compose Newsletter</h3>
-                <span className="badge bg-emerald-50 text-emerald-700">{activeCount} subscribers</span>
+                <span className="badge bg-emerald-50 text-emerald-700">{activeCount} active subscribers</span>
+              </div>
+              {emailReady === false && (
+                <p className="text-xs bg-amber-50 text-amber-800 rounded-lg p-3">
+                  Sending is not set up yet: add <b>RESEND_API_KEY</b> (and verify the sender domain for <b>FROM_EMAIL</b> in Resend) in the Cloudflare Pages environment variables. You can still view and export subscribers.
+                </p>
+              )}
+              <div>
+                <label className="label">Send to</label>
+                <select value={nlSite} onChange={e => { setNlSite(e.target.value); loadSubscribers(e.target.value) }} className="input">
+                  <option value="">All my sites</option>
+                  {nlSites.map(s => <option key={s.host} value={s.host}>{s.host} ({s.active} active)</option>)}
+                </select>
               </div>
               <div>
                 <label className="label">Subject *</label>
@@ -153,45 +211,53 @@ export function SettingsPanel({ settings: initial, subscribers, campaigns }: {
               <div>
                 <label className="label">HTML Body *</label>
                 <textarea value={body} onChange={e => setBody(e.target.value)} rows={8} className="input resize-none font-mono text-xs" placeholder="<p>Hello readers,</p>…" />
+                <p className="text-xs text-ink-400 mt-1">An unsubscribe link is added to every email automatically.</p>
               </div>
-              <button onClick={sendNewsletter} disabled={sending} className="btn-primary w-full justify-center">
-                {sending ? 'Sending…' : `Send to ${activeCount} subscribers`}
-              </button>
+              <div className="flex gap-2">
+                <button onClick={() => sendNewsletter(true)} disabled={sending || emailReady === false} className="btn-secondary flex-1 justify-center">
+                  Send test to me
+                </button>
+                <button onClick={() => sendNewsletter(false)} disabled={sending || emailReady === false || activeCount === 0} className="btn-primary flex-1 justify-center">
+                  {sending ? 'Sending…' : `Send to ${activeCount}`}
+                </button>
+              </div>
+              {lastSend && <p className="text-xs text-ink-500">Last send: {lastSend}</p>}
             </div>
           </div>
           <div className="space-y-4">
             <div className="card overflow-hidden">
-              <div className="px-5 py-3 border-b border-ink-100 flex items-center justify-between">
+              <div className="px-5 py-3 border-b border-ink-100 flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-ink-600 uppercase tracking-wide">Subscribers ({subs.length})</p>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => loadSubscribers()} className="text-xs text-ink-500 hover:text-ink-900">↻ Refresh</button>
+                  <button onClick={downloadCSV} disabled={!subs.length} className="text-xs text-ink-500 hover:text-ink-900 disabled:opacity-40">⬇ CSV</button>
+                </div>
               </div>
-              <div className="divide-y divide-ink-50 max-h-64 overflow-y-auto">
-                {subs.slice(0, 20).map(s => (
-                  <div key={s.id} className="px-5 py-2.5 flex items-center justify-between">
-                    <div>
-                      <p className="text-sm text-ink-800">{s.email}</p>
-                      {s.name && <p className="text-xs text-ink-400">{s.name}</p>}
+              <div className="px-5 py-2 border-b border-ink-50">
+                <input value={search} onChange={e => setSearch(e.target.value)} className="input text-xs" placeholder="Search email…" />
+              </div>
+              <div className="divide-y divide-ink-50 max-h-96 overflow-y-auto">
+                {nlLoading && <p className="p-6 text-center text-sm text-ink-400">Loading…</p>}
+                {!nlLoading && nlError && <p className="p-6 text-center text-sm text-red-600">{nlError}</p>}
+                {!nlLoading && !nlError && subs.filter(s => !search || s.email.includes(search.toLowerCase())).slice(0, 200).map(s => (
+                  <div key={s.id + s.email} className="px-5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm text-ink-800 truncate">{s.email}</p>
+                      <p className="text-xs text-ink-400 truncate">
+                        {s.source_host || 'unknown site'}{s.subscribed_at ? ' · ' + new Date(s.subscribed_at).toLocaleDateString() : ''}
+                      </p>
                     </div>
                     <span className={`badge ${s.is_active ? 'badge-published' : 'badge-archived'}`}>
                       {s.is_active ? 'Active' : 'Unsubscribed'}
                     </span>
                   </div>
                 ))}
-                {subs.length === 0 && <p className="p-6 text-center text-sm text-ink-300">No subscribers yet.</p>}
+                {!nlLoading && !nlError && subs.length === 0 && <p className="p-6 text-center text-sm text-ink-300">No subscribers yet.</p>}
               </div>
             </div>
-            <div className="card overflow-hidden">
-              <div className="px-5 py-3 border-b border-ink-100">
-                <p className="text-xs font-semibold text-ink-600 uppercase tracking-wide">Past Campaigns</p>
-              </div>
-              <div className="divide-y divide-ink-50 max-h-48 overflow-y-auto">
-                {campaigns.slice(0, 10).map(c => (
-                  <div key={c.id} className="px-5 py-2.5">
-                    <p className="text-sm font-medium text-ink-800 truncate">{c.subject}</p>
-                    <p className="text-xs text-ink-400 mt-0.5">{c.sent_count} sent · {c.status} · {new Date(c.created_at).toLocaleDateString()}</p>
-                  </div>
-                ))}
-                {campaigns.length === 0 && <p className="p-4 text-center text-sm text-ink-300">No campaigns yet.</p>}
-              </div>
+            <div className="card p-4 text-xs text-ink-500 leading-relaxed">
+              Subscribers are collected by the “Stay updated” pop-up on publisher sites. Sites that use their own newsletter
+              (e.g. trendingverse.online uses Jetpack) hide this pop-up — their subscribers are managed in WordPress → Jetpack → Newsletter.
             </div>
           </div>
         </div>

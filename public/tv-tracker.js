@@ -322,7 +322,7 @@
         '<button id="tv-lead-btn" onclick="tvSubmitLead(\'' + fp + '\')" style="width:100%;padding:8px;background:#ef4444;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">Subscribe →</button>' +
         '<p id="tv-lead-msg" style="font-size:12px;color:#b91c1c;margin:6px 0 0;display:none"></p>' +
         '<p style="font-size:10.5px;line-height:1.4;color:#888;margin:8px 0 0">By subscribing you agree to receive news emails from ' + tvEsc(window.location.hostname.replace(/^www\./, '')) +
-        '. You can ask us to remove your email at any time. See our <a href="' + tvEsc(PRIVACY) + '" target="_blank" rel="noopener" style="color:#666;text-decoration:underline">Privacy Policy</a>.</p>';
+        '. Every email has a one-click unsubscribe link. See our <a href="' + tvEsc(PRIVACY) + '" target="_blank" rel="noopener" style="color:#666;text-decoration:underline">Privacy Policy</a>.</p>';
       document.body.appendChild(overlay);
     }
 
