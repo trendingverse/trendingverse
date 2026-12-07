@@ -20,12 +20,12 @@ export async function GET(req: NextRequest) {
   const since   = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
 
   // Paginate through ALL scroll events — no 1000 row limit
-  const allEvents: { scroll_depth: number; site_url: string; page_url: string; created_at: string }[] = []
+  const allEvents: { max_depth: number; site_url: string; page_url: string; last_seen_at: string }[] = []
   let page = 0
   while (true) {
     let q = admin.from('scroll_events')
-      .select('scroll_depth, site_url, page_url, created_at')
-      .gte('created_at', since)
+      .select('max_depth, site_url, page_url, last_seen_at')
+      .gte('last_seen_at', since)
       .range(page * 1000, (page + 1) * 1000 - 1)
     if (siteUrl) q = q.ilike('site_url', `%${siteUrl}%`)
     const { data: batch } = await q
@@ -62,9 +62,9 @@ export async function GET(req: NextRequest) {
 
   let totalDepth = 0
   for (const e of allEvents) {
-    totalDepth += e.scroll_depth
+    totalDepth += e.max_depth
     for (const b of buckets) {
-      if (e.scroll_depth >= b.min && (b.max === 100 ? e.scroll_depth <= 100 : e.scroll_depth < b.max)) {
+      if (e.max_depth >= b.min && (b.max === 100 ? e.max_depth <= 100 : e.max_depth < b.max)) {
         b.count++; break
       }
     }
@@ -77,7 +77,7 @@ export async function GET(req: NextRequest) {
   for (const e of allEvents) {
     const p = e.page_url || e.site_url || 'unknown'
     if (!pageMap[p]) pageMap[p] = { depths: [], count: 0 }
-    pageMap[p].depths.push(e.scroll_depth)
+    pageMap[p].depths.push(e.max_depth)
     pageMap[p].count++
   }
 
