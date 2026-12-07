@@ -34,7 +34,7 @@ async function determineCategory(title: string, excerpt: string, _geminiKey: str
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-120b',
         messages: [{ role: 'user', content: `Categorize this news article into EXACTLY one of these categories: ${VALID_CATEGORIES.join(', ')}.
 
 Title: ${title}
@@ -288,7 +288,7 @@ async function fromGroqTopics(region: string): Promise<SourcedTopic[]> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-120b',
         messages: [{ role: 'user', content: `You are a news editor. Generate 10 realistic, specific, currently-relevant news article topics for the region: ${ctx}.
 
 Each topic must be a specific headline (not generic) about something that could plausibly be in the news this week — real events, trends, policy changes, business news, sports, etc.
@@ -388,7 +388,7 @@ async function generateArticle(title: string, keywords: string[], category: stri
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-120b',
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.7,
         max_tokens: 8192,
@@ -459,7 +459,7 @@ async function buildSafeImagePrompt(title: string, excerpt: string, category: st
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-120b',
         messages: [{ role: 'user', content: `You are writing an image generation prompt for a news article.
 
 Article title: ${title}
