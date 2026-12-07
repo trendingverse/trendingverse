@@ -133,6 +133,8 @@
   const CAT  = window.TV_CATEGORY || '';
   const PAGE = window.location.href;
   const GOOGLE_CLIENT_ID = window.TV_GOOGLE_CLIENT_ID || '';
+  const PRIVACY = window.TV_PRIVACY_URL || (SITE.replace(/\/$/, '') + '/privacy-policy/');
+  function tvEsc(v) { return String(v).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
   function getFingerprint() {
     let fp = localStorage.getItem('_tvfp');
@@ -168,19 +170,26 @@
     }).catch(function() {});
   }
 
+  // Returns a Promise<boolean>: true only when the CMS confirms the email was saved.
+  // (Before 7 Dec 2026 the popup said "Subscribed" even if the save failed.)
   function trackEmail(fp, email, name) {
-    if (!email || !email.includes('@')) return;
-    if (localStorage.getItem('_tvemail') === email) return; // already captured
-    localStorage.setItem('_tvemail', email);
-    fetch(CMS + '/api/audience/track', {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return Promise.resolve(false);
+    if (localStorage.getItem('_tvemail') === email) return Promise.resolve(true); // already captured
+    return fetch(CMS + '/api/audience/track', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        fingerprint: fp, site_url: SITE,
+        fingerprint: fp, site_url: SITE, page_url: PAGE,
         email: email, name: name || '',
         event: 'lead_capture', event_type: 'lead',
       }),
-    }).catch(function() {});
+    }).then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(j) {
+        var ok = !!(j && j.captured);
+        if (ok) localStorage.setItem('_tvemail', email);
+        return ok;
+      })
+      .catch(function() { return false; });
   }
 
   // ── GOOGLE ONE TAP ────────────────────────────────────────────
@@ -281,13 +290,18 @@
   // POPUNDER INJECTION REMOVED — was affecting publisher sites negatively
 
   // ── FALLBACK POPUP ────────────────────────────────────────────
+  // Sites with their own newsletter (e.g. Jetpack) set window.TV_LEAD_POPUP = false
+  // before or after this script loads; the popup then never shows.
+  function leadPopupDisabled() { return window.TV_LEAD_POPUP === false; }
+
   function initPopup(fp) {
+    if (leadPopupDisabled()) return;
     if (sessionStorage.getItem('_tvlc')) return;
     if (localStorage.getItem('_tvemail')) return;
 
     let shown = false;
     function showPopup() {
-      if (shown || sessionStorage.getItem('_tvlc')) return;
+      if (shown || sessionStorage.getItem('_tvlc') || leadPopupDisabled()) return;
       if (document.getElementById('tv-lead-popup')) return;
       shown = true;
 
@@ -305,7 +319,10 @@
         '<p style="font-weight:700;font-size:14px;margin:0 0 4px;color:#111">Stay updated 📬</p>' +
         '<p style="font-size:12px;color:#666;margin:0 0 12px">Get the latest news in your inbox</p>' +
         '<input id="tv-lead-email" type="email" placeholder="your@email.com" style="width:100%;padding:8px 12px;border:1px solid #e5e7eb;border-radius:8px;font-size:13px;box-sizing:border-box;margin-bottom:8px"/>' +
-        '<button onclick="tvSubmitLead(\'' + fp + '\')" style="width:100%;padding:8px;background:#ef4444;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">Subscribe →</button>';
+        '<button id="tv-lead-btn" onclick="tvSubmitLead(\'' + fp + '\')" style="width:100%;padding:8px;background:#ef4444;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">Subscribe →</button>' +
+        '<p id="tv-lead-msg" style="font-size:12px;color:#b91c1c;margin:6px 0 0;display:none"></p>' +
+        '<p style="font-size:10.5px;line-height:1.4;color:#888;margin:8px 0 0">By subscribing you agree to receive news emails from ' + tvEsc(window.location.hostname.replace(/^www\./, '')) +
+        '. You can ask us to remove your email at any time. See our <a href="' + tvEsc(PRIVACY) + '" target="_blank" rel="noopener" style="color:#666;text-decoration:underline">Privacy Policy</a>.</p>';
       document.body.appendChild(overlay);
     }
 
@@ -320,15 +337,24 @@
 
   window.tvSubmitLead = function(fp) {
     const input = document.getElementById('tv-lead-email');
-    const email = input ? input.value : '';
-    if (!email || !email.includes('@')) return;
-    trackEmail(fp, email, '');
-    const popup = document.getElementById('tv-lead-popup');
-    if (popup) {
-      popup.innerHTML = '<p style="text-align:center;padding:8px;font-size:13px;color:#16a34a;font-weight:600">✓ Subscribed!</p>';
-      sessionStorage.setItem('_tvlc', '1');
-      setTimeout(function() { const p = document.getElementById('tv-lead-popup'); if (p) p.remove(); }, 2000);
-    }
+    const btn = document.getElementById('tv-lead-btn');
+    const msg = document.getElementById('tv-lead-msg');
+    const email = input ? input.value.trim() : '';
+    function showMsg(t) { if (msg) { msg.textContent = t; msg.style.display = 'block'; } }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showMsg('Please enter a valid email address.'); return; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Subscribing…'; }
+    trackEmail(fp, email, '').then(function(ok) {
+      const popup = document.getElementById('tv-lead-popup');
+      if (!popup) return;
+      if (ok) {
+        popup.innerHTML = '<p style="text-align:center;padding:8px;font-size:13px;color:#16a34a;font-weight:600">✓ Subscribed!</p>';
+        sessionStorage.setItem('_tvlc', '1');
+        setTimeout(function() { const p = document.getElementById('tv-lead-popup'); if (p) p.remove(); }, 2000);
+      } else {
+        if (btn) { btn.disabled = false; btn.textContent = 'Subscribe →'; }
+        showMsg('Sorry, that didn\'t work. Please try again in a moment.');
+      }
+    });
   };
 
   // ── INIT ─────────────────────────────────────────────────────

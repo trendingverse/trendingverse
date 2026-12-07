@@ -84,7 +84,11 @@ export async function POST(req: NextRequest) {
     const cleanEmail = email.toLowerCase().trim()
     const { gender, confidence } = inferGender(name || '')
 
-    await admin.from('audience_leads').upsert({
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return NextResponse.json({ ok: false, captured: false, error: 'Invalid email' }, { status: 400, headers: corsHeaders })
+    }
+
+    const { error: leadErr } = await admin.from('audience_leads').upsert({
       fingerprint,
       email: cleanEmail,
       name: name || null,
@@ -92,6 +96,12 @@ export async function POST(req: NextRequest) {
       source_page: page_url || null,
       opted_in: true,
     }, { onConflict: 'email' })
+
+    // Report failures honestly so the popup doesn't tell the visitor "Subscribed" when nothing was saved.
+    if (leadErr) {
+      console.error('audience_leads upsert failed:', leadErr.message)
+      return NextResponse.json({ ok: false, captured: false, error: 'Could not save' }, { status: 500, headers: corsHeaders })
+    }
 
     if (fingerprint) {
       const enrich: any = { email: cleanEmail, name: name || null, is_subscribed: true }
