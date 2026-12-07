@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'khan.khan.yusuf@gmail.com'
-const POSITIONS = ['header', 'in_content', 'footer', 'sidebar', 'popunder', 'sticky', 'interstitial']
+const POSITIONS = ['header', 'in_content', 'footer', 'sidebar', 'sticky', 'interstitial']
 const DEVICES = ['all', 'mobile', 'desktop']
 
 async function adminUser() {

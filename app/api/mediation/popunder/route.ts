@@ -1,73 +1,28 @@
 export const runtime = 'edge'
 // app/api/mediation/popunder/route.ts
 // ══════════════════════════════════════════════════════════════════
-// Returns page-level (popunder / interstitial) ad codes for a site.
-// The WordPress plugin calls this and injects the codes into <head>,
-// once per page — the correct way to serve popunders (not slot-based).
+// POPUNDERS ARE DISABLED NETWORK-WIDE (owner decision, 6 Dec 2026).
 //
-// Reads demand_partner_placements where position = 'popunder', matching
-// the site (or global placements with no site). Only active partners.
-//
-// GET ?key=PUBLISHER_KEY&site=https://trendingverse.online
+// Popunders hurt reader experience, Google Search/Discover and AdSense
+// approval. This endpoint now always returns no codes, so older copies of
+// the WordPress plugin or tv-tracker.js that still call it inject nothing,
+// even if a 'popunder' placement exists in demand_partner_placements.
+// The 'popunder' position has also been removed from the Ad Networks and
+// Ad Units screens. To re-enable, restore this file from git history.
 // ══════════════════════════════════════════════════════════════════
-import { NextRequest, NextResponse } from 'next/server'
-import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { NextResponse } from 'next/server'
 
-function svc() {
-  return createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, (process.env.SUPABASE_SERVICE_ROLE_KEY||process.env.NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY||'')!)
-}
-function hostOf(u: string) {
-  try { return new URL(u).host.replace(/^www\./, '').toLowerCase() } catch { return (u || '').replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '').toLowerCase() }
-}
-
-const CORS_HEADERS = {
+const HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
+  'Cache-Control': 'public, max-age=300',
 }
 
 export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: CORS_HEADERS })
+  return new NextResponse(null, { status: 204, headers: HEADERS })
 }
 
-export async function GET(req: NextRequest) {
-  const url = new URL(req.url)
-  const site = url.searchParams.get('site') || ''
-  // key is accepted for parity with the plugin's other calls; we don't
-  // hard-gate here since these are public ad codes served on the site anyway.
-  if (!site) return NextResponse.json({ codes: [], code: '' }, { headers: CORS_HEADERS })
-
-  const admin = svc()
-  const host = hostOf(site)
-
-  // active popunder placements from active partners
-  const { data: placements } = await admin
-    .from('demand_partner_placements')
-    .select('ad_code, site_url, is_active, partner_id, position')
-    .eq('position', 'popunder')
-    .eq('is_active', true)
-    .limit(50)
-
-  if (!placements?.length) return NextResponse.json({ codes: [], code: '' }, { headers: CORS_HEADERS })
-
-  // which partners are active
-  const partnerIds = Array.from(new Set(placements.map(p => p.partner_id)))
-  const { data: partners } = await admin
-    .from('demand_partners').select('id, is_active').in('id', partnerIds)
-  const activePartner: Record<string, boolean> = {}
-  for (const p of partners || []) activePartner[p.id] = !!p.is_active
-
-  const codes = placements
-    .filter(p => activePartner[p.partner_id])
-    .filter(p => {
-      // match this site, or global (no site_url)
-      if (!p.site_url) return true
-      return hostOf(p.site_url) === host
-    })
-    .map(p => p.ad_code)
-    .filter(Boolean)
-
-  // `code` = all codes joined (for tv-tracker.js); `codes` = array (for WP plugin)
-  const res = NextResponse.json({ codes, code: codes.join('\n') }, { headers: { ...CORS_HEADERS, 'Cache-Control': 'public, max-age=300' } })
-  return res
+export async function GET() {
+  return NextResponse.json({ codes: [], code: '', disabled: true }, { headers: HEADERS })
 }
