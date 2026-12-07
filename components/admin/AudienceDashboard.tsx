@@ -28,6 +28,8 @@ export function AudienceDashboard() {
   const [activeTab, setActiveTab] = useState<'overview' | 'geo' | 'leads' | 'scroll'>('overview')
   const [selectedSite, setSelectedSite] = useState<string>('all')
   const [scrollDays, setScrollDays] = useState(7)
+  // Stable publisher site list — loaded once from publishers API, never reset by filter changes
+  const [publisherSites, setPublisherSites] = useState<{ url: string; name: string }[]>([])
   const [dateFrom, setDateFrom] = useState(() => {
     const d = new Date(); d.setDate(d.getDate() - 30)
     return d.toISOString().split('T')[0]
@@ -39,6 +41,23 @@ export function AudienceDashboard() {
 
   useEffect(() => { loadData() }, [selectedSite, dateFrom, dateTo])
   useEffect(() => { if (activeTab === 'scroll') loadScrollStats() }, [activeTab, scrollDays, selectedSite])
+
+  // Load publisher sites once on mount
+  useEffect(() => {
+    fetch('/api/admin/publishers')
+      .then(r => r.ok ? r.json() : null)
+      .then(json => {
+        if (!json?.publishers) return
+        const sites: { url: string; name: string }[] = []
+        for (const pub of json.publishers) {
+          for (const s of pub.sites || []) {
+            if (s.site_url) sites.push({ url: s.site_url, name: s.name || s.site_url })
+          }
+        }
+        setPublisherSites(sites)
+      })
+      .catch(() => {})
+  }, [])
 
   async function loadData() {
     setLoading(true)
@@ -149,10 +168,12 @@ export function AudienceDashboard() {
       {/* Header controls */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3 flex-wrap">
-          <select className="input text-xs w-52" value={selectedSite} onChange={e => setSelectedSite(e.target.value)}>
+          <select className="input text-xs w-56" value={selectedSite} onChange={e => setSelectedSite(e.target.value)}>
             <option value="all">All publisher sites</option>
-            {topSites.map(s => (
-              <option key={s.site} value={s.site}>{s.site}</option>
+            {(publisherSites.length > 0 ? publisherSites : topSites.map(s => ({ url: s.site, name: s.site }))).map(s => (
+              <option key={s.url} value={s.url}>
+                {s.name.replace(/^https?:\/\//, '').replace(/\/$/, '')}
+              </option>
             ))}
           </select>
           <div className="flex items-center gap-2">
