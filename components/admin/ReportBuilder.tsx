@@ -11,9 +11,9 @@ const DIMS_BY_SOURCE: Record<string, { key: string; label: string }[]> = {
   plugin: [
     { key: 'date', label: 'Date' },
     { key: 'site', label: 'Site' },
-    { key: 'city', label: 'City' },
     { key: 'device', label: 'Device' },
     { key: 'ad_unit', label: 'Ad Unit' },
+    { key: 'ad_source', label: 'Direct campaign / Network' },
   ],
   mediation: [
     { key: 'date', label: 'Date' },
@@ -30,8 +30,6 @@ const METRICS_BY_SOURCE: Record<string, { key: string; label: string; fmt: strin
     { key: 'viewability_rate', label: 'Viewability', fmt: 'pct' },
     { key: 'clicks', label: 'Clicks', fmt: 'int' },
     { key: 'ctr', label: 'CTR', fmt: 'pct' },
-    { key: 'revenue', label: 'Revenue (₹)', fmt: 'money' },
-    { key: 'ecpm', label: 'eCPM (₹)', fmt: 'money' },
   ],
   mediation: [
     { key: 'requests', label: 'Requests', fmt: 'int' },
@@ -196,11 +194,17 @@ export function ReportBuilder() {
       {report && !report.error && (
         <div className="card overflow-hidden">
           <div className="flex items-center justify-between px-5 py-3 border-b border-ink-100">
-            <p className="text-sm text-ink-500">{report.row_count} row{report.row_count !== 1 ? 's' : ''} · {report.date_range?.start} → {report.date_range?.end}</p>
+            <p className="text-sm text-ink-500">
+              {report.row_count} row{report.row_count !== 1 ? 's' : ''} · {report.date_range?.start} → {report.date_range?.end}
+              {report.revenue_note ? <span className="ml-2 text-xs text-amber-700">{report.revenue_note}</span> : null}
+            </p>
             <button onClick={exportCsv} disabled={!report.rows?.length} className="text-sm font-medium text-ink-600 hover:text-ink-900 disabled:opacity-40">↓ Export CSV</button>
           </div>
           {report.rows?.length === 0 ? (
-            <div className="px-5 py-10 text-center text-ink-400 text-sm">No data for this range and source.</div>
+            <div className="px-5 py-10 text-center text-ink-400 text-sm">
+              No data for this range and source.{report.note ? <><br /><span className="text-xs">{report.note}</span></> : null}
+              {report.totals && Object.values(report.totals).some((v: any) => Number(v) > 0) ? <><br /><span className="text-xs">Totals still show network-reported figures (e.g. revenue) for this range.</span></> : null}
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

@@ -72,40 +72,87 @@ export async function POST(req: NextRequest) {
   const pluginDims = dimensions.filter(d => ['date', 'site', 'city', 'device', 'ad_unit'].includes(d))
   const mediationDims = dimensions.filter(d => ['date', 'site', 'partner', 'position'].includes(d))
 
-  // ══════════════════ PLUGIN SOURCE (unchanged) ══════════════════
+  // ══════════════════ PLUGIN SOURCE (Direct Ads, WordPress plugin) ══════════════════
+  // The TV Ads WordPress plugin records its counters in tv_ad_stats via the tv_ad_track RPC
+  // (s = serves/impressions, v = viewable, c = clicks). Until 7 Dec 2026 this report read
+  // `plugin_events`, which nothing writes to — so it was always empty.
   if (source === 'plugin') {
-    const { data, error } = await admin.rpc('report_plugin_events', {
-      p_start: start, p_end: end,
-      p_site: filters.site_url || null,
-      p_dims: pluginDims.length ? pluginDims : ['date'],
-    })
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    const dims = dimensions.filter(d => ['date', 'site', 'device', 'ad_unit', 'ad_source'].includes(d))
+    const useDims = dims.length ? dims : ['date']
 
-    const mv = (r: any, m: string): number => {
-      const impr = Number(r.impressions || 0), view = Number(r.viewable || 0), clk = Number(r.clicks || 0)
+    const [{ data: sites }, { data: units }, { data: camps }] = await Promise.all([
+      admin.from('tv_ad_sites').select('id,name,domain'),
+      admin.from('tv_ad_units').select('id,name,size'),
+      admin.from('tv_ad_campaigns').select('id,name'),
+    ])
+    const siteName: Record<string, string> = {}
+    for (const st of sites || []) siteName[st.id] = host(st.domain) || st.name || st.id
+    const unitName: Record<string, string> = {}
+    for (const u of units || []) unitName[u.id] = `${u.name || u.id}${u.size ? ` (${u.size})` : ''}`
+    const campName: Record<string, string> = {}
+    for (const c of camps || []) campName[c.id] = c.name || c.id
+
+    const siteFilter = host(filters.site_url)
+    const siteIds = siteFilter
+      ? (sites || []).filter((st: any) => siteName[st.id].includes(siteFilter) || String(st.name || '').toLowerCase().includes(siteFilter)).map((st: any) => st.id)
+      : null
+
+    const stats: any[] = []
+    for (let from = 0; from < 200000; from += 1000) {
+      let q = admin.from('tv_ad_stats').select('d,site,u,src,dev,s,v,c').gte('d', start).lte('d', end)
+      if (siteIds) q = q.in('site', siteIds.length ? siteIds : ['__none__'])
+      const { data, error } = await q.range(from, from + 999)
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      stats.push(...(data || []))
+      if (!data || data.length < 1000) break
+    }
+
+    const dimVal = (r: any, d: string) => {
+      switch (d) {
+        case 'date': return String(r.d)
+        case 'site': return siteName[r.site] || r.site
+        case 'device': return r.dev || '(unknown)'
+        case 'ad_unit': return unitName[r.u] || r.u
+        case 'ad_source': return r.src === 'n' ? 'Network' : `Direct: ${campName[r.src] || r.src}`
+        default: return '(all)'
+      }
+    }
+    const groups: Record<string, { grp: Record<string, string>; impressions: number; viewable: number; clicks: number }> = {}
+    let T = { impressions: 0, viewable: 0, clicks: 0 }
+    for (const r of stats) {
+      const grp: Record<string, string> = {}
+      useDims.forEach(d => { grp[d] = dimVal(r, d) })
+      const k = useDims.map(d => grp[d]).join(' ‖ ')
+      if (!groups[k]) groups[k] = { grp, impressions: 0, viewable: 0, clicks: 0 }
+      groups[k].impressions += Number(r.s || 0)
+      groups[k].viewable += Number(r.v || 0)
+      groups[k].clicks += Number(r.c || 0)
+      T = { impressions: T.impressions + Number(r.s || 0), viewable: T.viewable + Number(r.v || 0), clicks: T.clicks + Number(r.c || 0) }
+    }
+
+    const mv = (r: { impressions: number; viewable: number; clicks: number }, m: string): number | null => {
+      const impr = r.impressions, view = r.viewable, clk = r.clicks
       switch (m) {
         case 'impressions': return impr
         case 'viewable': return view
         case 'clicks': return clk
         case 'viewability_rate': return impr ? +(view / impr * 100).toFixed(2) : 0
         case 'ctr': return impr ? +(clk / impr * 100).toFixed(2) : 0
-        default: return 0
+        default: return null // revenue / eCPM are not tracked for direct ads
       }
     }
-    const rows: Row[] = (data || []).map((r: any) => {
-      const row: Row = {}
-      pluginDims.forEach(d => { row[d] = r.grp?.[d] ?? '(all)' })
-      metrics.forEach(m => { row[m] = mv(r, m) })
+    const rows: Row[] = Object.values(groups).map(g => {
+      const row: Row = { ...g.grp }
+      metrics.forEach(m => { row[m] = mv(g, m) })
       return row
     })
-    const sumImpr = (data || []).reduce((s: number, r: any) => s + Number(r.impressions || 0), 0)
-    const sumView = (data || []).reduce((s: number, r: any) => s + Number(r.viewable || 0), 0)
-    const sumClk = (data || []).reduce((s: number, r: any) => s + Number(r.clicks || 0), 0)
-    const T = { impressions: sumImpr, viewable: sumView, clicks: sumClk }
     const totals: Row = {}
     metrics.forEach(m => { totals[m] = mv(T, m) })
     rows.sort((a, b) => (b[metrics[0]] ?? 0) - (a[metrics[0]] ?? 0))
-    return NextResponse.json({ source, dimensions: pluginDims, metrics, rows, totals, row_count: rows.length, date_range: { start, end } })
+    return NextResponse.json({
+      source, dimensions: useDims, metrics, rows, totals, row_count: rows.length, date_range: { start, end },
+      note: stats.length ? undefined : 'No direct-ad data for these dates. The TV Ads WordPress plugin reports serves/viewable/clicks to tv_ad_stats.',
+    })
   }
 
   // ══════════════════ MEDIATION SOURCE ══════════════════

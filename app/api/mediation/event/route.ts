@@ -12,6 +12,7 @@ export const runtime = 'edge'
 //   unfilled    — all waterfall partners exhausted, slot collapsed
 //   close       — user clicked the ✕ close button
 // ══════════════════════════════════════════════════════════════════
+import { logMediationEvent } from '@/lib/event-log'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 
@@ -118,8 +119,8 @@ export async function POST(req: NextRequest) {
     (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY || '')!
   )
 
-  // Fire-and-forget — don't block the response
-  admin.from('mediation_events').insert(row).then(() => {}, () => {})
+  // Don't block the response, but make sure the insert completes (waitUntil on Cloudflare)
+  await logMediationEvent(admin, row)
 
   return NextResponse.json({ ok: true }, { headers: CORS })
 }

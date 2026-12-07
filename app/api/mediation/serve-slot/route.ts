@@ -27,6 +27,7 @@ export const runtime = 'edge'
 //
 // Order: direct (serve-ad) → site ad unit → other partners by waterfall_order
 // ══════════════════════════════════════════════════════════════════
+import { logMediationEvent } from '@/lib/event-log'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 const CORS = {
@@ -163,9 +164,9 @@ export async function POST(req: NextRequest) {
       })
     }
     const servedA = demand.find(d => d.type === 'network')
-    admin.from('mediation_events').insert({
+    await logMediationEvent(admin, {
       fingerprint, site_url: site, position: pos, partner_slug: servedA ? servedA.source : null, event_type: 'request',
-    }).then(() => {}, () => {})
+    })
     const direct = demand.filter(d => d.type === 'direct')
     const network = demand.filter(d => d.type === 'network')
     return NextResponse.json({ slot_id: slotId, demand: [...direct, ...network], width: w, height: h }, { headers: CORS })
@@ -244,10 +245,10 @@ export async function POST(req: NextRequest) {
   const ordered = [...direct, ...network]
 
   const servedB = network[0]
-  admin.from('mediation_events').insert({
+  await logMediationEvent(admin, {
     fingerprint, site_url: site, position: pos,
     partner_slug: servedB ? servedB.source : null, event_type: 'request',
-  }).then(() => {}, () => {})
+  })
 
   return NextResponse.json({
     slot_id: slotId,
