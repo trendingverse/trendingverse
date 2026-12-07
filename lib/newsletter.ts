@@ -48,33 +48,64 @@ export interface Subscriber {
   subscribed_at: string | null
 }
 
-/** All leads the user may see (optionally one site), newest first. */
+/**
+ * All subscribers the user may see (optionally one site), newest first.
+ * Merges `audience_leads` (the intended list) with `audience_profiles` rows that carry an
+ * email — until 7 Dec 2026 the leads upsert failed silently, so every past signup
+ * exists only on the profile. Deduped by email; the leads row wins when both exist.
+ */
 export async function loadSubscribers(hosts: string[] | null, siteHost?: string): Promise<Subscriber[]> {
   const admin = serviceClient()
-  const rows: any[] = []
-  for (let page = 0; page < 50; page++) {
-    const { data, error } = await admin
-      .from('audience_leads')
-      .select('*')
-      .range(page * 1000, page * 1000 + 999)
-    if (error) throw new Error(error.message)
-    if (!data || data.length === 0) break
-    rows.push(...data)
-    if (data.length < 1000) break
+
+  async function readAll(table: string, build: (q: any) => any): Promise<any[]> {
+    const out: any[] = []
+    for (let page = 0; page < 50; page++) {
+      const { data, error } = await build(admin.from(table).select('*')).range(page * 1000, page * 1000 + 999)
+      if (error) throw new Error(`${table}: ${error.message}`)
+      if (!data || data.length === 0) break
+      out.push(...data)
+      if (data.length < 1000) break
+    }
+    return out
   }
 
-  const list: Subscriber[] = rows.map((r: any) => ({
-    id: String(r.id ?? r.email),
-    email: String(r.email || '').toLowerCase(),
-    name: r.name || null,
-    source_site: r.source_site || '',
-    source_host: hostOf(r.source_site),
-    source_page: r.source_page || null,
-    is_active: r.opted_in !== false,
-    subscribed_at: r.created_at || r.subscribed_at || null,
-  })).filter(s => s.email.includes('@'))
+  const [leads, profiles] = await Promise.all([
+    readAll('audience_leads', q => q),
+    readAll('audience_profiles', q => q.not('email', 'is', null).neq('email', '')),
+  ])
 
-  const scoped = list.filter(s =>
+  const byEmail = new Map<string, Subscriber>()
+  for (const r of profiles) {
+    const email = String(r.email || '').toLowerCase().trim()
+    if (!email.includes('@')) continue
+    byEmail.set(email, {
+      id: String(r.id ?? email),
+      email,
+      name: r.name || null,
+      source_site: r.source_site || '',
+      source_host: hostOf(r.source_site),
+      source_page: null,
+      is_active: r.is_subscribed !== false,
+      subscribed_at: r.updated_at || r.created_at || null,
+    })
+  }
+  for (const r of leads) {
+    const email = String(r.email || '').toLowerCase().trim()
+    if (!email.includes('@')) continue
+    const prev = byEmail.get(email)
+    byEmail.set(email, {
+      id: String(r.id ?? email),
+      email,
+      name: r.name || prev?.name || null,
+      source_site: r.source_site || prev?.source_site || '',
+      source_host: hostOf(r.source_site || prev?.source_site),
+      source_page: r.source_page || null,
+      is_active: r.opted_in !== false && prev?.is_active !== false,
+      subscribed_at: r.created_at || r.subscribed_at || prev?.subscribed_at || null,
+    })
+  }
+
+  const scoped = Array.from(byEmail.values()).filter(s =>
     (hosts === null || hosts.includes(s.source_host)) &&
     (!siteHost || s.source_host === siteHost)
   )

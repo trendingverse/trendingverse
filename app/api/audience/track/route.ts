@@ -88,25 +88,47 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, captured: false, error: 'Invalid email' }, { status: 400, headers: corsHeaders })
     }
 
-    const { error: leadErr } = await admin.from('audience_leads').upsert({
+    // 1) audience_leads (newsletter list). The upsert has historically failed silently
+    //    (as of 7 Dec 2026 the table held 0 rows while 44 emails sat in audience_profiles),
+    //    most likely no UNIQUE constraint on email for onConflict. Fall back to a plain insert.
+    const leadRow = {
       fingerprint,
       email: cleanEmail,
       name: name || null,
       source_site: site_url,
       source_page: page_url || null,
       opted_in: true,
-    }, { onConflict: 'email' })
-
-    // Report failures honestly so the popup doesn't tell the visitor "Subscribed" when nothing was saved.
-    if (leadErr) {
-      console.error('audience_leads upsert failed:', leadErr.message)
-      return NextResponse.json({ ok: false, captured: false, error: 'Could not save' }, { status: 500, headers: corsHeaders })
+    }
+    let leadSaved = false
+    const up = await admin.from('audience_leads').upsert(leadRow, { onConflict: 'email' })
+    if (!up.error) {
+      leadSaved = true
+    } else {
+      console.error('audience_leads upsert failed:', up.error.message)
+      const { data: existingLead } = await admin.from('audience_leads').select('email').eq('email', cleanEmail).limit(1)
+      if (existingLead && existingLead.length) {
+        const upd = await admin.from('audience_leads').update({ opted_in: true }).eq('email', cleanEmail)
+        leadSaved = !upd.error
+      } else {
+        const ins = await admin.from('audience_leads').insert(leadRow)
+        leadSaved = !ins.error
+        if (ins.error) console.error('audience_leads insert failed:', ins.error.message)
+      }
     }
 
+    // 2) Enrich the visitor's profile (this is also where the email list is read from as a backup).
+    let profileSaved = false
     if (fingerprint) {
       const enrich: any = { email: cleanEmail, name: name || null, is_subscribed: true }
       if (gender) { enrich.gender = gender; enrich.gender_confidence = confidence }
-      await admin.from('audience_profiles').update(enrich).eq('fingerprint', fingerprint)
+      const { data: updated, error: profErr } = await admin.from('audience_profiles')
+        .update(enrich).eq('fingerprint', fingerprint).select('fingerprint')
+      profileSaved = !profErr && !!updated && updated.length > 0
+    }
+
+    // Report failure honestly so the popup doesn't tell the visitor "Subscribed" when nothing was saved.
+    if (!leadSaved && !profileSaved) {
+      return NextResponse.json({ ok: false, captured: false, error: 'Could not save' }, { status: 500, headers: corsHeaders })
     }
 
     return NextResponse.json({ ok: true, captured: true }, { headers: corsHeaders })
