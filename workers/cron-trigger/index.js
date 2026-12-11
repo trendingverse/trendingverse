@@ -1,6 +1,7 @@
 /**
  * TrendingVerse Cron Trigger Worker
- * Fires every 10 minutes → calls the auto-publish endpoint on the Pages app.
+ * Fires 6 times a day (see wrangler.toml) → calls the auto-publish endpoint on the Pages app.
+ * The endpoint itself enforces a hard daily cap (DAILY_ARTICLE_CAP, default 8).
  * Deploy: cd workers/cron-trigger && wrangler deploy
  * Set secret: wrangler secret put CRON_SECRET
  */

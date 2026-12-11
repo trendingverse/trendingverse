@@ -113,6 +113,81 @@ const USMAN_ID = 255620966
 // AI-invented headlines or hardcoded evergreen titles: if no fresh real
 // story is available, the run is skipped. (The old fallbacks produced
 // fabricated "breaking news" and hundreds of near-duplicate posts.)
+// ── Publishing safeguards (Dec 2026) ─────────────────────────────
+// Hard daily cap on automated posts, counted in WordPress itself so it holds
+// however often the cron fires. Override with env DAILY_ARTICLE_CAP.
+const DAILY_ARTICLE_CAP = Math.max(0, parseInt(process.env.DAILY_ARTICLE_CAP || '8', 10) || 8)
+const AUTOMATION_AUTHOR_IDS = [AIZAL_ID, USMAN_ID, 255620965]
+
+function istMidnightIso(): string {
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000
+  const istNow = new Date(Date.now() + IST_OFFSET_MS)
+  istNow.setUTCHours(0, 0, 0, 0)
+  return new Date(istNow.getTime() - IST_OFFSET_MS).toISOString()
+}
+
+// Counts automation posts created since IST midnight (published + pending + scheduled).
+async function countAutomationPostsToday(wpBase: string, auth: string): Promise<number> {
+  const after = istMidnightIso()
+  const url = `${wpBase}/wp-json/wp/v2/posts?after=${encodeURIComponent(after)}&status=publish,pending,future&author=${AUTOMATION_AUTHOR_IDS.join(',')}&per_page=1&_fields=id`
+  const res = await fetch(url, { headers: { Authorization: `Basic ${auth}` } })
+  if (!res.ok) throw new Error(`cap check failed: ${res.status}`)
+  return parseInt(res.headers.get('X-WP-Total') || '0', 10) || 0
+}
+
+const STOP_WORDS = new Set(['the','a','an','and','or','of','to','in','on','for','at','by','with','as','is','are','was','were','be','after','over','from','its','it','that','this','says','say','new','how','what','why','will','vs'])
+function titleTokens(t: string): Set<string> {
+  return new Set(
+    t.toLowerCase().replace(/&[a-z#0-9]+;/g, ' ').replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/).filter(w => w.length > 2 && !STOP_WORDS.has(w))
+  )
+}
+function titleSimilarity(a: string, b: string): number {
+  const A = titleTokens(a), B = titleTokens(b)
+  if (A.size === 0 || B.size === 0) return 0
+  let inter = 0
+  A.forEach(w => { if (B.has(w)) inter++ })
+  return inter / Math.min(A.size, B.size)
+}
+
+// Titles of posts from the last 3 days (any status the cron creates), fetched once per run.
+async function fetchRecentTitles(wpBase: string, auth: string): Promise<string[]> {
+  const after = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString()
+  const res = await fetch(`${wpBase}/wp-json/wp/v2/posts?after=${encodeURIComponent(after)}&status=publish,pending,draft,future&per_page=100&_fields=title`, { headers: { Authorization: `Basic ${auth}` } })
+  if (!res.ok) return []
+  const data = await res.json()
+  return Array.isArray(data) ? data.map((p: any) => (p?.title?.rendered || '') as string).filter(Boolean) : []
+}
+
+// Same story already covered (or held in Pending) in the last 3 days?
+function isNearDuplicate(title: string, recentTitles: string[]): boolean {
+  return recentTitles.some(t => titleSimilarity(title, t) >= 0.5)
+}
+
+// Rejects articles that quote people or name experts not present in the source.
+function findFabricationIssues(html: string, source: ArticleSource): string[] {
+  const issues: string[] = []
+  const text = html.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/g, ' ').replace(/\s+/g, ' ')
+  const src = `${source.title} ${source.description || ''}`.toLowerCase()
+  // Quoted passages of 6+ words that are not in the source summary
+  const quoteRe = /[“"]([^”"]{25,400})[”"]/g
+  let m: RegExpExecArray | null
+  while ((m = quoteRe.exec(text)) !== null) {
+    const q = m[1].trim()
+    if (q.split(/\s+/).length >= 6 && !src.includes(q.toLowerCase().slice(0, 40))) {
+      issues.push(`quote not in source: "${q.slice(0, 60)}…"`)
+    }
+  }
+  // Experts / titled people not named in the source
+  const expertRe = /\b(Dr\.?|Prof\.?|Professor|[Ee]conomist|[Aa]nalyst|[Rr]esearcher|[Cc]riminologist|[Pp]olicy director|[Ss]enior fellow|[Ss]pokesperson)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/g
+  while ((m = expertRe.exec(text)) !== null) {
+    const name = m[2]
+    const surname = name.split(' ').pop()!.toLowerCase()
+    if (!src.includes(surname)) issues.push(`person not in source: ${m[1]} ${name}`)
+  }
+  return issues
+}
+
 export interface SourcedTopic {
   title: string
   category: string
@@ -358,16 +433,10 @@ async function getSourcedTopics(newsApiKey: string | undefined, region = 'India'
     debugLog.push(`[sources] RegionRSS: ${topics.length} items`)
   }
 
-  // 4. Groq AI topic generation — always available, never rate-limited by external sites
-  if (topics.length === 0) {
-    debugLog.push(`[sources] Trying Groq topics (GROQ_API_KEY set: ${!!process.env.GROQ_API_KEY})`)
-    try {
-      topics = await fromGroqTopics(region)
-      debugLog.push(`[sources] Groq topics: ${topics.length} items`)
-    } catch (e) {
-      debugLog.push(`[sources] Groq topics error: ${(e as Error).message}`)
-    }
-  }
+  // 4. (Removed) Groq AI topic generation used to invent "realistic" headlines with no
+  //    real source when feeds failed. That produced fabricated news, so it is disabled:
+  //    no real source -> the run skips. fromGroqTopics() is kept but no longer called.
+  if (topics.length === 0) debugLog.push('[sources] No real stories from any feed — skipping (AI-invented topics disabled)')
 
   // Light shuffle of the top 10 so consecutive runs don't always pick item #1
   const head = topics.slice(0, 10).sort(() => Math.random() - 0.5)
@@ -889,7 +958,8 @@ async function runArticlePublish(
   wpBase: string, auth: string, wpUrl: string, adminUserId: string | null, langParam: string, regionParam: string,
   usedTopicKeywords: Set<string> = new Set(),  // within-run topic dedup
   usedPexelsIds: Set<number> = new Set(),       // within-run image dedup
-  articleIndex: number = 0                       // 0-based index within this cron run (for author alternation)
+  articleIndex: number = 0,                      // 0-based index within this cron run (for author alternation)
+  recentTitles: string[] = []                    // titles from the last 3 days — cross-run near-duplicate check
 ): Promise<{ result: any; log: string[] }> {
   const log: string[] = []
   try {
@@ -913,6 +983,10 @@ async function runArticlePublish(
     let trend: SourcedTopic | null = null
     for (const { c, score } of scored) {
       if (usedTopicKeywords.has(topicKey(c.keywords))) continue
+      if (isNearDuplicate(c.title, recentTitles)) {
+        log.push(`Near-duplicate of a recent post: ${c.title}`)
+        continue
+      }
       if (await checkDuplicate(slugify(c.title), c.title, wpBase, auth)) {
         log.push(`Already covered: ${c.title}`)
         continue
@@ -934,6 +1008,19 @@ async function runArticlePublish(
     log.push(`Generating article in ${LANGUAGES[langParam] || 'English'} for region: ${regionParam}...`)
     const article = await generateArticle(trend.title, trend.keywords, trend.category, geminiKey, langParam, regionParam, trend.source)
     log.push(`Article: ${article.title}`)
+
+    // Never publish invented quotes or experts — skip instead (nothing is created in WordPress).
+    const fabrication = findFabricationIssues(article.content || '', trend.source)
+    if (fabrication.length > 0) {
+      log.push(`Rejected — possible fabrication: ${fabrication.slice(0, 5).join(' | ')}`)
+      await supabase.from('cron_logs').insert({ status: 'skipped', title: article.title, wp_url: wpUrl, log, user_id: adminUserId })
+      return { result: { success: false, skipped: true, reason: 'fabrication_check', issues: fabrication.slice(0, 5) }, log }
+    }
+    if (isNearDuplicate(article.title, recentTitles)) {
+      log.push(`Rejected — generated title duplicates a recent post: ${article.title}`)
+      await supabase.from('cron_logs').insert({ status: 'skipped', title: article.title, wp_url: wpUrl, log, user_id: adminUserId })
+      return { result: { success: false, skipped: true, reason: 'near_duplicate' }, log }
+    }
 
     // Run image fetch and category determination in parallel — independent of each other
     const [wpMediaResult, aiCategory] = await Promise.all([
@@ -1007,6 +1094,7 @@ async function runArticlePublish(
     const wpData = await wpRes.json()
     if (!wpRes.ok) throw new Error(wpData.message || 'WordPress publish failed')
     log.push(`Published: ${wpData.link}`)
+    recentTitles.push(article.title, trend.title)
 
     // ── Notify search engines immediately after each publish ──────
     const publishedUrl: string = wpData.link || ''
@@ -1020,9 +1108,6 @@ async function runArticlePublish(
           headers: { 'Content-Type': 'application/json; charset=utf-8' },
           body: JSON.stringify({ host: siteHost, key: indexNowKey, urlList: [publishedUrl] }),
         }).then(r => { log.push(`IndexNow: ${r.status}`) }).catch(() => {}),
-        // Google sitemap ping — fastest way to surface new content
-        fetch(`https://www.google.com/ping?sitemap=${encodeURIComponent(`https://${siteHost}/sitemap_index.xml`)}`)
-          .then(r => { log.push(`Google sitemap ping: ${r.status}`) }).catch(() => {}),
       ])
     }
     // ─────────────────────────────────────────────────────────────
@@ -1182,7 +1267,7 @@ export async function GET(req: NextRequest) {
   const runCurrency = mode === 'currency' || mode === 'all'
 
   // ── Multi-region article publishing ──────────────────────────────
-  // When no specific region is given: 2 USA articles + 1 India article per run.
+  // When no specific region is given: 1 USA + 1 India article per run, within DAILY_ARTICLE_CAP.
   // US is the largest audience (GA4, Dec 2026), India second. GCC is off the
   // auto-cycle; ?region=GCC (or any region) still publishes one article on demand.
   // Topic dedup (usedTopicKeywords) keeps the two USA articles on different stories.
@@ -1190,9 +1275,23 @@ export async function GET(req: NextRequest) {
   const articleLog: string[] = []
 
   if (runArticle) {
-    const regionSchedule = regionParam
+    let regionSchedule = regionParam
       ? [regionParam]  // explicit region from query param → one article
-      : ['USA', 'USA', 'India'] // 3 articles per run — stays within Cloudflare subrequest limit
+      : ['USA', 'India'] // 2 articles per run; the daily cap below limits the total
+
+    // Hard daily cap — holds however often the cron fires
+    try {
+      const doneToday = await countAutomationPostsToday(wpBase, auth)
+      const remaining = Math.max(0, DAILY_ARTICLE_CAP - doneToday)
+      articleLog.push(`Daily cap: ${doneToday}/${DAILY_ARTICLE_CAP} automation posts since IST midnight`)
+      regionSchedule = regionSchedule.slice(0, remaining)
+      if (remaining === 0) articleLog.push('Daily cap reached — no articles this run')
+    } catch (e) {
+      // Fail closed: if we can't count, don't publish
+      articleLog.push(`Daily cap check failed (${(e as Error).message}) — no articles this run`)
+      regionSchedule = []
+    }
+    const recentTitles = regionSchedule.length ? await fetchRecentTitles(wpBase, auth) : []
 
     // Shared state across all articles in this run — prevents same topic/image in a single cron batch
     const usedTopicKeywords = new Set<string>()
@@ -1202,7 +1301,7 @@ export async function GET(req: NextRequest) {
       const region = regionSchedule[ri]
       const outcome = await runArticlePublish(
         supabase, geminiKey, pexelsKey, newsApiKey, wpBase, auth, wpUrl, adminUserId, langParam, region,
-        usedTopicKeywords, usedPexelsIds, ri
+        usedTopicKeywords, usedPexelsIds, ri, recentTitles
       )
       articleResults.push({ region, ...outcome.result })
       articleLog.push(...outcome.log)

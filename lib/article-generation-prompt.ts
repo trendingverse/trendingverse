@@ -89,14 +89,20 @@ Any Markdown in your output will break the published page and fail Google's qual
 CONTENT QUALITY — 2026 GOOGLE STANDARD
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Google now penalises "commodity content" — articles that say what any AI would say about this topic.
-Your article MUST include at least THREE of these originality signals:
-  a) A specific statistic, figure, or data point with its source named inline (e.g. "according to the World Bank...")
-  b) A named expert's perspective or a direct quote attributed to an identifiable person or institution
-  c) A concrete example, case study, or real-world comparison that grounds the abstract point
-  d) A "What this means for [audience]" section that draws a specific, non-obvious implication
-  e) A FAQ section with 2-3 questions a real reader would type into Google
+Add value WITHOUT inventing anything. Include at least TWO of these:
+  a) A "What this means for [audience]" section that draws a specific, practical implication from the facts in the source
+  b) Clearly-labelled background ("Background:") that is general, long-established and verifiably true — no new specifics
+  c) A short explainer of a term, process or institution the story involves
+  d) A FAQ section with 2-3 questions a real reader would type into Google, answered only from the source and general knowledge
 
-The article must add value beyond the source headline. Background, context, implications, and expert framing are all original contributions.
+ABSOLUTE NO-FABRICATION RULES — these override every other instruction in this prompt:
+- NEVER quote anyone unless the exact quote appears in the source summary above. No paraphrased "quotes", no invented spokespeople.
+- NEVER mention any expert, analyst, professor, economist, researcher, official or "Dr." who is not named in the source.
+- NEVER add statistics, percentages, money figures, survey results, report names, studies or rankings that are not in the source.
+- NEVER describe past incidents, case studies, historical plans or precedents with specific names, places, dates or numbers unless they are in the source.
+- NEVER state a day of the week, date or year for an event unless the source gives it.
+- Do not give people titles or roles beyond what the source says (e.g. do not call a sitting official "former").
+- If the source summary is short, write a shorter article (minimum 450 words) rather than padding it with invented detail.
 
 STRUCTURE VARIATION — do NOT use the same H2 pattern every time. Choose one of these approaches based on what serves the story best:
   - Chronological: What happened → Why it matters → What comes next
@@ -107,7 +113,7 @@ STRUCTURE VARIATION — do NOT use the same H2 pattern every time. Choose one of
 
 MANDATORY SEO REQUIREMENTS:
 
-1. WORD COUNT: Write ${ctx.wordCount} words minimum. Count carefully — shorter fails Google quality threshold.
+1. WORD COUNT: Aim for ${ctx.wordCount} words, but never pad with invented facts — accuracy beats length (minimum 450 words).
 
 2. OPENING PARAGRAPH: First paragraph must naturally use the focus keyword "${kw}" within the first 2 sentences. Make it compelling enough that a reader on Google Discover would click.
 
@@ -124,7 +130,7 @@ MANDATORY SEO REQUIREMENTS:
    - Category link: <a href="https://trendingverse.online/${categorySlug}">${category.toLowerCase().endsWith('news') ? category : `${category} news`}</a>
    - Homepage link: <a href="https://trendingverse.online">TrendingVerse</a>
 
-6. TONE: Authoritative journalism. E-E-A-T signals throughout. Google Discover safe. AdSense policy compliant.
+6. TONE: Accurate, attributed journalism. E-E-A-T signals throughout. Google Discover safe. AdSense policy compliant.
    AVOID: "It is worth noting", "In conclusion", "It is important to", "Needless to say", "In today's world", "Delve into".
 
 7. IMAGE PLACEHOLDER — include EXACTLY this at the very start (before any paragraph):
