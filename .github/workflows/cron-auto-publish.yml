@@ -1,9 +1,8 @@
 name: Auto Publish
 
 on:
-  schedule:
-    # Trending news — every 30 minutes (Vercel cron handles 4x/day; this is a backup trigger)
-    - cron: '*/30 * * * *'
+  # No schedule (Dec 2026): the Cloudflare Worker tv-cron-trigger is the only
+  # scheduler. A second */30 trigger here doubled the cadence. Manual runs only.
   workflow_dispatch:
     inputs:
       mode:

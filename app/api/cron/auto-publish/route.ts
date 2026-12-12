@@ -135,6 +135,51 @@ async function countAutomationPostsToday(wpBase: string, auth: string): Promise<
   return parseInt(res.headers.get('X-WP-Total') || '0', 10) || 0
 }
 
+// Pacing: spread the daily cap evenly over the IST day so a fast-firing
+// trigger (live Worker still on */10, GitHub Actions backup) can't publish
+// all of today's posts in the first hour after midnight. By minute m of the
+// IST day at most ceil(cap * m / 1440) automation posts may exist.
+function pacedAllowanceNow(cap: number): number {
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000
+  const ist = new Date(Date.now() + IST_OFFSET_MS)
+  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes() + 1
+  return Math.min(cap, Math.ceil((cap * minutes) / 1440))
+}
+
+// 2–4 word focus keyword taken from the source headline (Rank Math, opening
+// paragraph, Facebook hashtags). Single generic words like "inside", "drugs",
+// "fatal" made weak keywords; take the longest run of meaningful words.
+const FOCUS_STOP = new Set((
+  'a an the of and or but to in on at for from by with as is are was were be been being it its this that these those ' +
+  'after before over under amid despite during into onto about against between through without within than then so ' +
+  'says said say tells told why what how who when where which will would could should can may might must new latest ' +
+  'inside really true behind more most just now here there their his her our your you we they he she them us ' +
+  'vs via up down out off again live video watch explained explainer report reports update updates ' +
+  'announces announce hits hit slams warns urges faces sparks rejects greets signals pushes calls sets plans vows backs blocks seeks eyes'
+).split(' '))
+
+function focusKeywordFrom(headline: string): string {
+  const clean = headline.replace(/[‘’]/g, "'").replace(/'s\b/gi, '')
+  const segments = clean.split(/[,:;!?()"“”|–—]|\s-\s/)
+  let best: string[] = []
+  const all: string[] = []
+  for (const seg of segments) {
+    let run: string[] = []
+    const flush = () => { if (run.length > best.length) best = run; run = [] }
+    for (const raw of seg.split(/\s+/)) {
+      const w = raw.replace(/^[^A-Za-z0-9$]+|[^A-Za-z0-9%]+$/g, '')
+      if (!w) continue
+      if (FOCUS_STOP.has(w.toLowerCase()) || (w.length < 3 && !/^[A-Z]{2}$/.test(w))) { flush(); continue }
+      run.push(w)
+      all.push(w)
+    }
+    flush()
+  }
+  let words = best.length >= 2 ? best : all.slice(0, 3)
+  if (words.length > 4) words = words.slice(-4)
+  return words.join(' ')
+}
+
 const STOP_WORDS = new Set(['the','a','an','and','or','of','to','in','on','for','at','by','with','as','is','are','was','were','be','after','over','from','its','it','that','this','says','say','new','how','what','why','will','vs'])
 function titleTokens(t: string): Set<string> {
   return new Set(
@@ -448,7 +493,9 @@ async function getSourcedTopics(newsApiKey: string | undefined, region = 'India'
 // fix the "No JSON in response" / "Expected ',' or '}'" failures.
 async function generateArticle(title: string, keywords: string[], category: string, _geminiKey: string, language = 'en', region = 'India', source?: ArticleSource) {
   const langName = LANGUAGES[language] || 'English'
-  const prompt = buildArticlePrompt({ title, category, keywords, language: langName, region, source })
+  const focusKeyword = focusKeywordFrom(source?.title || title)
+  const hasFocus = focusKeyword.split(' ').length >= 2
+  const prompt = buildArticlePrompt({ title, category, keywords, language: langName, region, source, focusKeyword: hasFocus ? focusKeyword : undefined })
 
   async function callGroq(): Promise<any> {
     const groqKey = process.env.GROQ_API_KEY
@@ -498,6 +545,9 @@ async function generateArticle(title: string, keywords: string[], category: stri
       throw e
     }
   }
+
+  // Keep the headline-derived 2–4 word focus keyword the body was written for
+  if (hasFocus) article.focus_keyword = focusKeyword
 
   // Compute algorithmic SEO score and attach to article
   const scoreResult = computeSeoScore({
@@ -1034,13 +1084,14 @@ async function runArticlePublish(
     const categoryIds = catId ? [catId] : []
     log.push(`Category: ${aiCategory}${catId ? '' : ' (could not create — publishing uncategorized)'}`)
 
-    // Replace <!-- tv-ad-slot --> comment with actual AdSense in-article unit
-    const ADSENSE_PUB = 'ca-pub-1703630141275716'
-    const adHtml = `<div class="tv-mid-article-ad" style="text-align:center;margin:24px 0;">
-<ins class="adsbygoogle" style="display:block;text-align:center;" data-ad-layout="in-article" data-ad-format="fluid" data-ad-client="${ADSENSE_PUB}" data-ad-slot="auto"></ins>
-<script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
-</div>`
-    const contentWithAd = (article.content || '').replace('<!-- tv-ad-slot -->', adHtml)
+    // No ad code inside post content (Dec 2026): the old in-article AdSense
+    // unit used an invalid slot ("auto") and was hidden by CSS; ads are placed
+    // at render time by the TrendingVerse Ads plugin. Also unwrap links to
+    // /news, which redirects to /newsletter/.
+    const contentWithAd = (article.content || '')
+      .replace(/\s*<!--\s*tv-ad-slot\s*-->\s*/g, '\n')
+      .replace(/<div class="tv-mid-article-ad"[\s\S]*?<\/div>\s*/g, '')
+      .replace(/<a\s[^>]*href="https?:\/\/(?:www\.)?trendingverse\.online\/news\/?"[^>]*>([\s\S]*?)<\/a>/gi, '$1')
 
     // The theme already renders the featured image above the content.
     // Strip the leading <figure> placeholder from the content body entirely
@@ -1282,10 +1333,13 @@ export async function GET(req: NextRequest) {
     // Hard daily cap — holds however often the cron fires
     try {
       const doneToday = await countAutomationPostsToday(wpBase, auth)
-      const remaining = Math.max(0, DAILY_ARTICLE_CAP - doneToday)
-      articleLog.push(`Daily cap: ${doneToday}/${DAILY_ARTICLE_CAP} automation posts since IST midnight`)
+      const paced = pacedAllowanceNow(DAILY_ARTICLE_CAP)
+      const remaining = Math.max(0, paced - doneToday)
+      articleLog.push(`Daily cap: ${doneToday}/${DAILY_ARTICLE_CAP} automation posts since IST midnight (paced allowance now ${paced})`)
       regionSchedule = regionSchedule.slice(0, remaining)
-      if (remaining === 0) articleLog.push('Daily cap reached — no articles this run')
+      if (remaining === 0) {
+        articleLog.push(doneToday >= DAILY_ARTICLE_CAP ? 'Daily cap reached — no articles this run' : 'Pacing — next article later today')
+      }
     } catch (e) {
       // Fail closed: if we can't count, don't publish
       articleLog.push(`Daily cap check failed (${(e as Error).message}) — no articles this run`)

@@ -127,8 +127,10 @@ MANDATORY SEO REQUIREMENTS:
 4. KEYWORD DENSITY: Use "${kw}" naturally 4-6 times total (0.5%-1.5%). Never repeat it twice in the same paragraph.
 
 5. INTERNAL LINKS (must appear naturally in text, not forced):
-   - Category link: <a href="https://trendingverse.online/${categorySlug}">${category.toLowerCase().endsWith('news') ? category : `${category} news`}</a>
    - Homepage link: <a href="https://trendingverse.online">TrendingVerse</a>
+   - ONLY if the story is genuinely about gold prices, link once to <a href="https://trendingverse.online/gold-rate-dubai-vs-india/">today's gold rate in Dubai vs India</a>.
+   - ONLY if the story is genuinely about personal finance, remittances, NRI money or exchange rates, link once to <a href="https://trendingverse.online/money/">TrendingVerse money guides</a>.
+   - Do NOT link to any other trendingverse.online URL (no /news, no category links — they do not exist).
 
 6. TONE: Accurate, attributed journalism. E-E-A-T signals throughout. Google Discover safe. AdSense policy compliant.
    AVOID: "It is worth noting", "In conclusion", "It is important to", "Needless to say", "In today's world", "Delve into".
@@ -136,8 +138,7 @@ MANDATORY SEO REQUIREMENTS:
 7. IMAGE PLACEHOLDER — include EXACTLY this at the very start (before any paragraph):
    <figure><img src="" alt="${kw} - ${category.toLowerCase().endsWith('news') ? category : `${category} news`}" width="1200" height="675" /></figure>
 
-8. AD SLOT — after the second <h2>, insert EXACTLY:
-   <!-- tv-ad-slot -->
+8. NO ADS — do not put any ad code, ad placeholder or ad comment in the content.
 
 9. NO BYLINE — the site template adds it automatically. Do not write one.
 
@@ -145,7 +146,7 @@ Return ONLY valid JSON — no markdown code fences, no extra text:
 {
   "title": "Engaging headline in ${language} — contains focus keyword, creates curiosity, under 70 chars",
   "seo_slug": "4-6 keyword words only, hyphens, no stop words, max 55 chars — e.g. 'india-solar-capacity-record-2026'",
-  "content": "Full HTML article. Starts with <figure> placeholder, then <h1>, then structured body. Mid-article <!-- tv-ad-slot -->. HTML only — zero Markdown.",
+  "content": "Full HTML article. Starts with <figure> placeholder, then <h1>, then structured body. HTML only — zero Markdown.",
   "excerpt": "90-110 chars: compelling reader hook that includes the focus keyword",
   "seo_title": "50-60 chars: focus keyword near start, reads naturally",
   "meta_description": "150-160 chars exactly: answers what the article covers + call to action + ends with  - TrendingVerse",
